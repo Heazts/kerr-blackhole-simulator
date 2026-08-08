@@ -1,0 +1,26 @@
+{
+  "name": "kerr-blackhole-simulator",
+  "version": "0.1.0",
+  "description": "Simulador 3D de buraco negro de Kerr com ray tracing de geodesicas nulas, lente gravitacional, disco de acrecao relativistico e exploracao espacial em escala real.",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "dev": "node tools/serve.mjs",
+    "test": "node tests/run.mjs",
+    "check": "node tools/checkSyntax.mjs",
+    "check:glsl": "node tools/glslcheck.mjs",
+    "check:render": "node tools/rendercheck.mjs",
+    "check:app": "node tools/appcheck.mjs",
+    "verify": "node tools/checkSyntax.mjs && node tests/run.mjs && node tools/glslcheck.mjs && node tools/rendercheck.mjs && node tools/appcheck.mjs"
+  },
+  "keywords": [
+    "black-hole",
+    "kerr",
+    "general-relativity",
+    "raytracing",
+    "webgl2",
+    "astrophysics"
+  ],
+  "license": "MIT",
+  "private": true
+}

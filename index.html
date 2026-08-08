@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Kerr — Simulador de Buraco Negro</title>
+<link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+<canvas id="gl" aria-label="Visualizacao do buraco negro"></canvas>
+
+<!-- ====================== BOOT ====================== -->
+<div id="boot">
+  <div class="boot-inner">
+    <h1>KERR</h1>
+    <p class="sub">Simulador relativistico de buraco negro</p>
+    <div class="bar"><div id="boot-bar"></div></div>
+    <p id="boot-msg">iniciando…</p>
+    <p id="boot-err"></p>
+  </div>
+</div>
+
+<!-- ====================== HUD ====================== -->
+<div id="ui" class="hidden-none">
+
+  <!-- retícula -->
+  <div id="reticle"><span></span><span></span><span></span><span></span></div>
+
+  <!-- painel científico -->
+  <section id="hud" class="panel">
+    <header>
+      <h2>PAINEL CIENTIFICO</h2>
+      <button class="collapse" data-target="hud-body" title="Recolher">–</button>
+    </header>
+    <div id="hud-body" class="panel-body">
+
+      <div class="group" data-group="bh">
+        <h3>Buraco negro</h3>
+        <div class="kv"><span>Preset</span><b id="k-preset">—</b></div>
+        <div class="kv"><span>Massa</span><b id="k-mass">—</b></div>
+        <div class="kv"><span>Spin a*</span><b id="k-spin">—</b></div>
+        <div class="kv"><span>r<sub>s</sub> (Schwarzschild)</span><b id="k-rs">—</b></div>
+        <div class="kv"><span>r<sub>+</sub> (horizonte)</span><b id="k-rplus">—</b></div>
+        <div class="kv"><span>Esfera de fotons</span><b id="k-rph">—</b></div>
+        <div class="kv"><span>ISCO</span><b id="k-isco">—</b></div>
+        <div class="kv"><span>Raio da sombra</span><b id="k-shadow">—</b></div>
+        <div class="kv"><span>Ergosfera (eq.)</span><b id="k-ergo">—</b></div>
+        <div class="kv"><span>&Omega;<sub>H</sub> (horizonte)</span><b id="k-omegaH">—</b></div>
+        <div class="kv"><span>T<sub>Hawking</sub></span><b id="k-thawk">—</b></div>
+      </div>
+
+      <div class="group" data-group="disk">
+        <h3>Disco de acrecao</h3>
+        <div class="kv"><span>Eficiencia radiativa</span><b id="k-eff">—</b></div>
+        <div class="kv"><span>Taxa de acrecao</span><b id="k-mdot">—</b></div>
+        <div class="kv"><span>Luminosidade</span><b id="k-lum">—</b></div>
+        <div class="kv"><span>L / L<sub>Edd</sub></span><b id="k-ledd">—</b></div>
+        <div class="kv"><span>T de pico</span><b id="k-tdisk">—</b></div>
+        <div class="kv"><span>Pico de emissao</span><b id="k-band">—</b></div>
+        <p class="note" id="disk-note">—</p>
+      </div>
+
+      <div class="group" data-group="obs">
+        <h3>Observador</h3>
+        <div class="kv"><span>Distancia (centro)</span><b id="k-dist">—</b></div>
+        <div class="kv"><span>Distancia (horizonte)</span><b id="k-disth">—</b></div>
+        <div class="kv"><span>r / r<sub>g</sub></span><b id="k-rrg">—</b></div>
+        <div class="kv"><span>Coordenadas BL</span><b id="k-coords">—</b></div>
+        <div class="kv"><span>Velocidade</span><b id="k-vel">—</b></div>
+        <div class="kv"><span>&beta; = v/c</span><b id="k-beta">—</b></div>
+        <div class="kv"><span>&gamma; (Lorentz)</span><b id="k-gamma">—</b></div>
+        <div class="kv"><span>Aceleracao propria</span><b id="k-acc">—</b></div>
+        <div class="kv"><span>Grav. local (aparente)</span><b id="k-grav">—</b></div>
+        <div class="kv"><span>Vel. orbital circular</span><b id="k-vorb">—</b></div>
+        <div class="kv"><span>Vel. de escape</span><b id="k-vesc">—</b></div>
+      </div>
+
+      <div class="group" data-group="rel">
+        <h3>Relatividade</h3>
+        <div class="kv"><span>d&tau;/dt (total)</span><b id="k-dilat">—</b></div>
+        <div class="kv"><span>— parcela gravitacional</span><b id="k-dilatg">—</b></div>
+        <div class="kv"><span>— parcela cinematica</span><b id="k-dilatv">—</b></div>
+        <div class="kv"><span>Redshift z (grav.)</span><b id="k-z">—</b></div>
+        <div class="kv"><span>Tempo proprio</span><b id="k-tau">—</b></div>
+        <div class="kv"><span>Tempo do observador distante</span><b id="k-tcoord">—</b></div>
+        <div class="kv"><span>Defasagem acumulada</span><b id="k-tdiff">—</b></div>
+        <div class="kv"><span>Mare radial (&Delta;r = 1 m)</span><b id="k-tidal">—</b></div>
+        <div class="kv"><span>Mare sobre corpo humano</span><b id="k-tidalh">—</b></div>
+        <div class="kv"><span>Raio de espaguetificacao</span><b id="k-spag">—</b></div>
+        <div class="kv"><span>Regime dinamico</span><b id="k-regime">—</b></div>
+      </div>
+
+      <div class="group" data-group="sys">
+        <h3>Sistema</h3>
+        <div class="kv"><span>Corpo mais proximo</span><b id="k-near">—</b></div>
+        <div class="kv"><span>Distancia</span><b id="k-neard">—</b></div>
+        <div class="kv"><span>Escala de tempo</span><b id="k-tscale">—</b></div>
+        <div class="kv"><span>FPS / passos</span><b id="k-fps">—</b></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- relógios comparativos (modo educacional) -->
+  <section id="clocks" class="panel hidden">
+    <header><h2>RELOGIOS COMPARATIVOS</h2></header>
+    <div class="panel-body">
+      <div class="clock">
+        <span class="clabel">Voce (tempo proprio &tau;)</span>
+        <span class="ctime" id="clk-local">0.000 s</span>
+        <div class="cbar"><div id="clk-local-bar"></div></div>
+      </div>
+      <div class="clock">
+        <span class="clabel">Observador no infinito (t)</span>
+        <span class="ctime" id="clk-far">0.000 s</span>
+        <div class="cbar"><div id="clk-far-bar"></div></div>
+      </div>
+      <p class="note" id="clk-note">—</p>
+    </div>
+  </section>
+
+  <!-- alertas -->
+  <div id="alerts"></div>
+
+  <!-- barra inferior -->
+  <div id="bottom">
+    <div class="chip" id="c-mode">MODO NAVE</div>
+    <div class="chip" id="c-preset">—</div>
+    <div class="chip" id="c-speed">0 m/s</div>
+    <div class="chip" id="c-throttle">Throttle 0%</div>
+    <div class="chip" id="c-time">1×</div>
+    <div class="chip dim" id="c-hint">H = ajuda · TAB = interface · ESC = mouse</div>
+  </div>
+
+  <!-- painel de controle -->
+  <section id="ctrl" class="panel right">
+    <header>
+      <h2>CONTROLE</h2>
+      <button class="collapse" data-target="ctrl-body" title="Recolher">–</button>
+    </header>
+    <div id="ctrl-body" class="panel-body">
+      <nav class="tabs">
+        <button class="tab active" data-tab="t-presets">Presets</button>
+        <button class="tab" data-tab="t-bh">Buraco negro</button>
+        <button class="tab" data-tab="t-disk">Disco</button>
+        <button class="tab" data-tab="t-render">Render</button>
+        <button class="tab" data-tab="t-phys">Fisica</button>
+        <button class="tab" data-tab="t-univ">Universo</button>
+        <button class="tab" data-tab="t-export">Exportar</button>
+      </nav>
+
+      <div class="tabpane active" id="t-presets">
+        <div id="preset-list" class="preset-list"></div>
+        <div class="row"><button id="btn-custom" class="wide">Buraco negro personalizado</button></div>
+        <hr>
+        <h4>Perfis globais</h4>
+        <div class="row">
+          <button id="btn-realistic" class="wide accent">REALISTIC PHYSICS MODE</button>
+        </div>
+        <div class="row">
+          <button id="btn-cinematic" class="wide accent2">CINEMATIC MODE</button>
+        </div>
+        <p class="note" id="profile-note">—</p>
+        <hr>
+        <h4>Sessao</h4>
+        <div class="row two">
+          <button id="btn-save">Salvar</button>
+          <button id="btn-load">Carregar</button>
+        </div>
+        <div class="row two">
+          <button id="btn-export">Exportar JSON</button>
+          <button id="btn-reset">Restaurar padroes</button>
+        </div>
+      </div>
+
+      <div class="tabpane" id="t-bh"></div>
+      <div class="tabpane" id="t-disk"></div>
+      <div class="tabpane" id="t-render"></div>
+      <div class="tabpane" id="t-phys"></div>
+      <div class="tabpane" id="t-univ"></div>
+
+      <div class="tabpane" id="t-export">
+        <h4>Enquadramento</h4>
+        <div id="cam-presets" class="preset-list"></div>
+        <p class="note" id="cam-note">—</p>
+
+        <h4>Papel de parede</h4>
+        <div id="wall-presets" class="preset-list"></div>
+
+        <h4>Resolucao</h4>
+        <div id="size-presets" class="row two"></div>
+        <div id="export-fields"></div>
+        <p class="note" id="export-est">—</p>
+
+        <div class="row">
+          <button id="btn-capture" class="wide accent">CAPTURAR IMAGEM</button>
+        </div>
+        <div class="bar" id="capture-bar-wrap" style="display:none">
+          <div id="capture-bar"></div>
+        </div>
+        <p class="note" id="capture-status">
+          A captura renderiza em ladrilhos na resolucao final, com supersampling
+          e sem interface. Nome base: <b>BuracoNegro</b>. Sem metadados EXIF.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- navegação / destinos -->
+  <section id="nav" class="panel right lower">
+    <header>
+      <h2>NAVEGACAO</h2>
+      <button class="collapse" data-target="nav-body" title="Recolher">–</button>
+    </header>
+    <div id="nav-body" class="panel-body">
+      <div id="nav-list" class="nav-list"></div>
+      <div class="row two">
+        <button id="btn-autopilot">Piloto automatico</button>
+        <button id="btn-stop">Parada total</button>
+      </div>
+      <div class="row">
+        <label class="slider">
+          <span>Velocidade de cruzeiro <b id="lbl-cruise">0.10 c</b></span>
+          <input type="range" id="sl-cruise" min="-6" max="-0.01" step="0.01" value="-1">
+        </label>
+      </div>
+      <p class="note">O piloto automatico usa aceleracao propria limitada e nunca ultrapassa c.</p>
+    </div>
+  </section>
+
+  <!-- modo comparação -->
+  <section id="compare" class="panel wide hidden">
+    <header><h2>MODO COMPARACAO</h2><button class="collapse" data-target="compare-body">–</button></header>
+    <div id="compare-body" class="panel-body">
+      <div id="compare-table"></div>
+      <p class="note">Comparacao calculada analiticamente (Kerr exato) para observador a 30 r<sub>g</sub>.</p>
+    </div>
+  </section>
+
+  <!-- ajuda -->
+  <section id="help" class="panel center hidden">
+    <header><h2>CONTROLES</h2><button class="collapse" data-target="help-body">–</button></header>
+    <div id="help-body" class="panel-body cols">
+      <div>
+        <h4>Voo</h4>
+        <div class="kv"><span>W / S</span><b>Empuxo frente / re</b></div>
+        <div class="kv"><span>A / D</span><b>Deslocamento lateral</b></div>
+        <div class="kv"><span>R / F</span><b>Deslocamento vertical</b></div>
+        <div class="kv"><span>Q / E</span><b>Rolagem</b></div>
+        <div class="kv"><span>Mouse</span><b>Guinada / arfagem</b></div>
+        <div class="kv"><span>Shift / Ctrl</span><b>Empuxo maximo / fino</b></div>
+        <div class="kv"><span>X</span><b>Corta empuxo (mantem inercia)</b></div>
+        <div class="kv"><span>Z</span><b>Freio inercial (gasta propelente)</b></div>
+        <div class="kv"><span>Espaco</span><b>Piloto automatico p/ alvo</b></div>
+        <div class="kv"><span>T / G</span><b>Alvo seguinte / anterior</b></div>
+      </div>
+      <div>
+        <h4>Simulacao</h4>
+        <div class="kv"><span>1 / 2 / 3</span><b>Modo Livre / Nave / Cientifico</b></div>
+        <div class="kv"><span>, / .</span><b>Escala de tempo</b></div>
+        <div class="kv"><span>P</span><b>Pausar</b></div>
+        <div class="kv"><span>O</span><b>Orbita circular no raio atual</b></div>
+        <div class="kv"><span>L</span><b>Trajetoria prevista</b></div>
+        <div class="kv"><span>M</span><b>Marcadores (fotons/ISCO/ergosfera)</b></div>
+        <div class="kv"><span>C</span><b>Modo comparacao</b></div>
+        <div class="kv"><span>K</span><b>Relogios comparativos</b></div>
+        <div class="kv"><span>U</span><b>Trocar unidades</b></div>
+        <div class="kv"><span>TAB</span><b>Ocultar toda a interface</b></div>
+        <div class="kv"><span>H</span><b>Esta ajuda</b></div>
+        <div class="kv"><span>F2</span><b>Capturar imagem em alta resolucao</b></div>
+        <div class="kv"><span>F4</span><b>Ciclar enquadramentos de camera</b></div>
+        <div class="kv"><span>F11</span><b>Tela cheia</b></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- rótulo de honestidade científica -->
+  <div id="fidelity" class="fidelity">
+    <span class="dot"></span><span id="fidelity-text">—</span>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
