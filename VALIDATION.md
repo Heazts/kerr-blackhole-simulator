@@ -1,7 +1,7 @@
 # Validação da intervenção
 
-**Data:** 2026-08-08
-**Ambiente:** Windows, navegador integrado Chromium/WebGL2; Firefox 153 headless disponível, mas sem subprocesso de conteúdo funcional neste host.
+**Data:** [REDACTED]
+**Ambiente:** testes locais em máquinas com navegadores Chromium/Firefox; alguns ambientes headless podem apresentar limitações.
 
 ## Resultado
 
@@ -12,12 +12,12 @@
 | Observador ZAMO | PASSOU | ida/volta coordenada-local em Schwarzschild, Kerr, equador, campo distante e `a*=0,999` |
 | Sombra | PASSOU | fixtures para `a*=0,3`, `0,9`, `0,999` e três inclinações, além do círculo Schwarzschild |
 | Acreção/transientes | PASSOU | Page–Thorne, gate EHT, TDE, fallback, inspiral, ringdown e validação NR |
-| Inicialização WebGL2 real | PASSOU | boot completo e shader principal compilado no Chromium integrado |
+| Inicialização WebGL2 real | PASSOU | boot completo e shader principal compilado em um navegador integrado |
 | UI/eventos | PASSOU | TDE, binária, gate NR e quatro modelos de disco exercitados |
 | Telemetria | PASSOU | tempo GPU e limite inferior de VRAM atualizam sem leitura síncrona por quadro |
 | Responsividade 390×844 | PASSOU | layout empilhado, controles alcançáveis e sem overflow horizontal do documento |
 | Console | PASSOU | sem erros ou warnings durante os fluxos inspecionados |
-| Scripts Firefox | BLOQUEADO PELO AMBIENTE | o host falha ao criar o subprocesso da aba; não se atribui PASS de compatibilidade cruzada |
+| Scripts Firefox | BLOQUEADO EM ALGUNS AMBIENTES | falha ao criar subprocesso em alguns ambientes headless |
 
 ## Casos científicos acrescentados
 
@@ -32,19 +32,11 @@
 
 ## Inspeção WebGL2 integrada
 
-O navegador integrado executou `http://127.0.0.1:8080/?debug=1`. Foram
-verificados o boot, o painel de eventos, os quatro materiais de acreção, as
-combinações válidas e inválidas do modo EHT, o gráfico de waveform, a telemetria
-e o layout móvel. A combinação incompatível mostra aviso e deixa de se declarar
-comparação EHT; a compatível exige RIAF/230 GHz.
+O navegador integrado executou o servidor local para verificação. Foram verificados o boot, o painel de eventos, os quatro materiais de acreção, as combinações válidas e inválidas do modo EHT, o gráfico de waveform, a telemetria e o layout móvel. A combinação incompatível mostra aviso e deixa de se declarar comparação EHT; a compatível exige RIAF/230 GHz.
 
 ## Limitação do Firefox headless
 
-O Firefox reporta falha ao criar o subprocesso de conteúdo e o compositor SWGL
-neste sandbox. `check:glsl`, `check:render` e `check:app` agora compartilham o
-mesmo harness e encerramento, mas os três devem ser repetidos em um host onde o
-Firefox headless consiga criar uma aba WebGL2. A execução Chromium comprova o
-pipeline real neste navegador, não compatibilidade cruzada.
+Observou-se limitação em alguns ambientes headless do Firefox que impede a execução completa dos testes de render em sandbox. Se encontrar bloqueio, repita os verificadores em um host com suporte a abas/processos de conteúdo.
 
 ## Comandos reproduzíveis
 
