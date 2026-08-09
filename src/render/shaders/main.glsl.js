@@ -21,6 +21,7 @@ uniform vec2  uResolution;   // resolucao da imagem COMPLETA (nao do ladrilho)
 uniform vec2  uTileOffset;   // deslocamento deste ladrilho, em pixels
 uniform float uTime;
 uniform float uFrame;
+uniform int   uTemporalJitter;
 
 // camera
 uniform vec3  uCamRight, uCamUp, uCamFwd;    // base ortonormal no referencial do mundo
@@ -36,7 +37,8 @@ uniform float uRgInUnits;      // 1 r_g em unidades de corpo
 uniform vec3  uBHPosUnits;     // centro do BN relativo a camera, unidades de corpo, mundo
 
 // observador
-uniform vec3  uBeta;           // v/c no referencial do mundo
+uniform vec3  uBetaZamo;       // v/c medido pela tetrade ZAMO local
+uniform mat3  uZamoToWorld;    // eixos espaciais ZAMO -> mundo
 uniform int   uAberrationOn;
 uniform int   uCamDopplerOn;
 
@@ -106,15 +108,19 @@ void main(){
   // tan(FOV_vertical/2) = uTanHalfFov exatamente.
   vec2 uv = (px - 0.5*uResolution)/uResolution.y*2.0;
 
-  float jitter = bayer(px) + hash13(vec3(px, uFrame))*0.25;
+  float jitter = bayer(px);
+  if(uTemporalJitter == 1) jitter += hash13(vec3(px, uFrame))*0.25;
   jitter = fract(jitter);
 
   // 1. raio no referencial proprio da camera
   vec3 rdCam = normalize(uCamFwd + uTanHalfFov*(uv.x*uCamRight + uv.y*uCamUp));
 
-  // 2. aberracao -> referencial local estatico
+  // 2. aberracao no mesmo referencial ortonormal em que beta foi medido.
+  // Aplicar RR diretamente aos eixos cartesianos de coordenada perto de Kerr
+  // misturaria uma velocidade fisica com uma base que nao e localmente inercial.
   float camDopp;
-  vec3 rd = aberrate(rdCam, uBeta, camDopp);
+  vec3 rdZamo = transpose(uZamoToWorld)*rdCam;
+  vec3 rd = uZamoToWorld*aberrate(rdZamo, uBetaZamo, camDopp);
 
   vec3 color = vec3(0.0);
   float transmit = 1.0;

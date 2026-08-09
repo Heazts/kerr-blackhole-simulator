@@ -30,7 +30,10 @@ import {
   initState, rk4Step, stateToLocalVelocity, cartesianToBL, blToCartesian,
   zamoBasisCartesian, horizonOuter,
 } from '../physics/KerrGeodesic.js';
-import { inverseMetric } from '../physics/KerrMetric.js';
+import {
+  cartesianCoordinateVelocityToZamo,
+  zamoVelocityToCartesianCoordinate,
+} from '../physics/ObserverFrame.js';
 
 export const SHIP_MODES = { FREE: 'free', SHIP: 'ship', SCIENCE: 'science' };
 
@@ -226,12 +229,10 @@ export class SpaceshipController {
     const p = Vec3.sub(this.position, bh.position).applyQuat(inv).mul(1 / bh.rg);
     const v = this.velocity.clone().applyQuat(inv).mul(1 / C.c);
     const { r, theta, phi } = cartesianToBL(p.x, p.y, p.z, bh.spin);
-    const basis = zamoBasisCartesian(r, theta, phi, bh.spin);
-    const n = [
-      v.x * basis.er.x + v.y * basis.er.y + v.z * basis.er.z,
-      v.x * basis.eh.x + v.y * basis.eh.y + v.z * basis.eh.z,
-      v.x * basis.ep.x + v.y * basis.ep.y + v.z * basis.ep.z,
-    ];
+    // dx/dt da carta da cena -> velocidade fisica local. O lapse e o
+    // arraste de referenciais entram aqui, antes de montar a geodesica.
+    const converted = cartesianCoordinateVelocityToZamo(v, r, theta, phi, bh.spin);
+    const n = converted.v.every(Number.isFinite) ? [...converted.v] : [0, 0, 0];
     const sp = Math.hypot(n[0], n[1], n[2]);
     if (sp >= 0.999999) { const k = 0.999999 / sp; n[0] *= k; n[1] *= k; n[2] *= k; }
     this.geo = initState(r, theta, phi, bh.spin, n, true);
@@ -309,23 +310,11 @@ export class SpaceshipController {
     this.position.set(c.x * bh.rg, c.y * bh.rg, c.z * bh.rg)
       .applyQuat(bh.orientation).add(bh.position);
 
-    const ig = inverseMetric(g.r, g.theta, bh.spin);
-    const ut  = -ig.tt * g.E + ig.tp * g.L;
-    const ur  =  ig.rr * g.pr;
-    const uth =  ig.hh * g.pth;
-    const uph = -ig.tp * g.E + ig.pp * g.L;
-    if (ut > 1e-12) {
-      const basis = zamoBasisCartesian(g.r, g.theta, g.phi, bh.spin);
-      const R = Math.sqrt(g.r * g.r + bh.spin * bh.spin);
-      const st = Math.sin(g.theta), ct = Math.cos(g.theta);
-      const nr = Math.sqrt((g.r * g.r / (R * R)) * st * st + ct * ct);
-      const nh = Math.sqrt(R * R * ct * ct + g.r * g.r * st * st);
-      const np = R * st;
-      const v = new Vec3(0, 0, 0)
-        .addScaled(Vec3.fromArray([basis.er.x, basis.er.y, basis.er.z]), (ur / ut) * nr)
-        .addScaled(Vec3.fromArray([basis.eh.x, basis.eh.y, basis.eh.z]), (uth / ut) * nh)
-        .addScaled(Vec3.fromArray([basis.ep.x, basis.ep.y, basis.ep.z]), (uph / ut) * np);
-      this.velocity.copy(v.mul(C.c)).applyQuat(bh.orientation);
+    const loc = stateToLocalVelocity(g);
+    const beta = zamoVelocityToCartesianCoordinate(loc.v, g.r, g.theta, g.phi, bh.spin);
+    if ([beta.x, beta.y, beta.z].every(Number.isFinite)) {
+      this.velocity.set(beta.x * C.c, beta.y * C.c, beta.z * C.c)
+        .applyQuat(bh.orientation);
     }
   }
 

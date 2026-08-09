@@ -22,6 +22,20 @@ import { GravitySystem } from '../src/physics/GravitySystem.js';
 import { Vec3, Quat } from '../src/core/MathUtils.js';
 import { C } from '../src/core/Constants.js';
 import { equatorialToGalacticMatrix, radecToGalactic } from '../src/universe/StarCatalog.js';
+import { SettingsManager } from '../src/core/SettingsManager.js';
+import { TimeManager } from '../src/core/TimeManager.js';
+import { planCapture } from '../src/render/CaptureSystem.js';
+import {
+  cartesianCoordinateVelocityToZamo, zamoVelocityToCartesianCoordinate,
+  zamoVelocityToCoordinate, blVelocityToCartesian, zamoFrame,
+} from '../src/physics/ObserverFrame.js';
+import {
+  novikovThorneCorrection, novikovThorneProfile, diskBandCompatibility,
+} from '../src/physics/AccretionModels.js';
+import {
+  tidalDisruptionEstimate, fallbackRate, binaryInspiral, kerrRingdown220,
+  NumericalRelativityCatalog,
+} from '../src/physics/TransientModels.js';
 
 let pass = 0, fail = 0;
 const results = [];
@@ -440,6 +454,120 @@ section('Algebra vetorial');
       Math.abs(bl.r - 7.3) < 1e-9 && Math.abs(bl.theta - 0.83) < 1e-9,
       `r = ${bl.r.toFixed(10)}, theta = ${bl.theta.toFixed(10)}`);
   }
+}
+
+/* ================================================================== */
+section('Tetrade ZAMO: transformacoes coordenada-local');
+
+{
+  for (const [r, th, ph, a, beta] of [
+    [30, 1.1, 0.4, 0, [0.08, -0.03, 0.21]],
+    [7, Math.PI / 2, -1.2, 0.8, [-0.12, 0.04, 0.31]],
+    [2.2, 0.7, 2.4, 0.999, [0.03, 0.02, -0.18]],
+  ]) {
+    const cart = zamoVelocityToCartesianCoordinate(beta, r, th, ph, a);
+    const back = cartesianCoordinateVelocityToZamo(cart, r, th, ph, a).v;
+    ok(`ZAMO -> coordenada -> ZAMO preserva beta (r=${r}, a=${a})`,
+      Math.hypot(back[0] - beta[0], back[1] - beta[1], back[2] - beta[2]) < 2e-10,
+      `erro = ${Math.hypot(back[0] - beta[0], back[1] - beta[1], back[2] - beta[2]).toExponential(2)}`);
+  }
+  const r = 4, th = 1.2, ph = 0.5, a = 0.9;
+  const restBL = zamoVelocityToCoordinate([0, 0, 0], r, th, a);
+  const restCart = blVelocityToCartesian(restBL, r, th, ph, a);
+  const local = cartesianCoordinateVelocityToZamo(restCart, r, th, ph, a).v;
+  near('ZAMO em repouso local gira com omega e tem beta=0', Math.hypot(...local), 0, 1e-11);
+  near('lapse tende a 1 no limite assintotico', zamoFrame(1e7, 0.9, 0.99).alpha, 1, 2e-7);
+}
+
+/* ================================================================== */
+section('Sombra de Kerr: spin e inclinacao');
+
+{
+  for (const inc of [0.15, 0.7, Math.PI / 2]) {
+    const pts = K.shadowOutline(0, inc, 128);
+    const err = Math.max(...pts.map(([x, y]) => Math.abs(Math.hypot(x, y) - 3 * Math.sqrt(3))));
+    ok(`Schwarzschild circular para inclinacao ${(inc * 180 / Math.PI).toFixed(0)} graus`, err < 1e-10);
+  }
+  for (const a of [0.3, 0.9, 0.999]) for (const inc of [0.2, 0.8, 1.55]) {
+    const pts = K.shadowOutline(a, inc, 192);
+    ok(`contorno finito e fechado (a=${a}, i=${inc.toFixed(2)})`,
+      pts.length > 30 && pts.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+  }
+}
+
+/* ================================================================== */
+section('Acrecao: Page-Thorne e compatibilidade instrumental');
+
+{
+  const p = novikovThorneProfile(0.9, true, null, 80, 64);
+  near('fluxo Page-Thorne zera na ISCO (torque nulo)', p.normalized[0], 0, 1e-12);
+  ok('perfil Page-Thorne e positivo e normalizado', Math.max(...p.normalized) > 0.999 && p.normalized.every((x) => x >= 0));
+  near('Page-Thorne tende ao disco Newtoniano longe', novikovThorneCorrection(1e4, 0.9, true, 2048), 1, 0.025);
+  ok('EHT rejeita disco fino', !diskBandCompatibility('nt', 'eht230', 'eht2017').compatible);
+  ok('EHT aceita somente RIAF em 230 GHz', diskBandCompatibility('riaf', 'eht230', 'eht2017').compatible);
+}
+
+/* ================================================================== */
+section('Transitorios: TDE, inspiral, gate NR e ringdown');
+
+{
+  const tde = tidalDisruptionEstimate({ blackHoleMass: 1e6 * C.Msun, starMass: C.Msun, starRadius: C.Rsun, beta: 1 });
+  ok('estrela solar e rompida fora do horizonte por BH de 1e6 Msol', tde.disruptedOutsideHorizon && !tde.directCapture);
+  const swallowed = tidalDisruptionEstimate({ blackHoleMass: 1e9 * C.Msun, starMass: C.Msun, starRadius: C.Rsun, beta: 1 });
+  ok('estrela solar e engolida antes de TDE por BH de 1e9 Msol', !swallowed.disruptedOutsideHorizon || swallowed.directCapture);
+  near('fallback obedece t^-5/3', fallbackRate(2 * tde.fallbackTime, tde) / fallbackRate(tde.fallbackTime, tde), Math.pow(2, -5 / 3), 1e-12);
+
+  const b = binaryInspiral({ m1: 36 * C.Msun, m2: 29 * C.Msun, frequency: 30, distance: 410e6 * C.pc });
+  ok('inspiral aumenta frequencia e tem strain plausivel', b.dfdt > 0 && b.strain > 1e-22 && b.strain < 1e-20, `h=${b.strain.toExponential(3)}`);
+  ok('30 Hz ainda esta no inspiral para 65 Msol', b.phase === 'inspiral-pn' && b.iscoFrequency > 30);
+  const q = kerrRingdown220(62 * C.Msun, 0.68);
+  ok('QNM 220 de remanescente estelar cai na banda LIGO', q.frequency > 200 && q.frequency < 300 && q.dampingTime > 0.003 && q.dampingTime < 0.01,
+    `f=${q.frequency.toFixed(1)} Hz, tau=${q.dampingTime.toFixed(4)} s`);
+  const nr = new NumericalRelativityCatalog();
+  ok('catalogo NR rejeita serie sem procedencia', !nr.add({ id: 'fake', time: [0, 1], strain: [0, 1] }) && !nr.available);
+  ok('catalogo NR aceita serie validada estruturalmente', nr.add({ id: 'fixture', source: 'fixture de teste', time: [0,1,2,3,4,5,6,7], strain: [0,1,0,-1,0,1,0,-1] }));
+}
+
+/* ================================================================== */
+section('Robustez de estado, tempo e exportacao');
+
+{
+  const settings = new SettingsManager();
+  const mass0 = settings.get('bh.massSun');
+  ok('setting numerico rejeita NaN', settings.set('bh.massSun', NaN) === false
+    && settings.get('bh.massSun') === mass0);
+  ok('setting de opcoes rejeita valor desconhecido', settings.set('render.quality', 'impossivel') === false
+    && settings.get('render.quality') === 'medium');
+  ok('setting booleano nao converte string "false" em true', settings.set('physics.limitToC', 'false') === false
+    && settings.get('physics.limitToC') === true);
+  ok('importacao exige versao conhecida', settings.fromJSON({ version: 99, values: {} }) === false);
+  ok('importacao valida e limita campos pelo schema', settings.fromJSON({
+    version: 1, profile: 'realistic', values: { 'bh.spin': 9, 'render.quality': 'invalido' },
+  }) && settings.get('bh.spin') === 0.999 && settings.get('render.quality') === 'medium'
+    && settings.lastImportReport.rejected.includes('render.quality'));
+  ok('qualidade legada qhd migra para MEDIUM', settings.fromJSON({
+    version: 1, values: { 'render.quality': 'qhd' },
+  }, { strict: true }) && settings.get('render.quality') === 'medium');
+  const spinBeforeStrict = settings.get('bh.spin');
+  ok('importacao estrita e transacional', settings.fromJSON({
+    version: 1, values: { 'bh.spin': 0.5, 'render.quality': 'invalido' },
+  }, { strict: true }) === false && settings.get('bh.spin') === spinBeforeStrict);
+
+  const time = new TimeManager();
+  time.scale = 1e12;
+  time.tick(1000);
+  time.tick(1050);
+  const requested = time.requestedDtCoord;
+  time.limitCoordinateStep(12);
+  near('limitador temporal registra somente o intervalo integrado', time.coordinate, 12, 1e-12, ' s');
+  ok('limitador temporal preserva o intervalo solicitado no diagnostico', requested > 1e9 && time.stepLimited);
+
+  const p5k = planCapture(5120, 2880, 2, 512);
+  ok('plano 5K e aceito e contabiliza todos os ladrilhos', p5k.safe && p5k.tiles === p5k.cols * p5k.rows
+    && p5k.rays === 5120 * 2880 * 4, `${p5k.tiles} ladrilhos, ${(p5k.estimatedPeakBytes / 1048576).toFixed(0)} MiB`);
+  const huge = planCapture(15360, 8640, 3, 512);
+  ok('captura extrema e bloqueada antes de alocar o canvas', !huge.safe
+    && huge.estimatedPeakBytes > 384 * 1048576, huge.reasons.join('; '));
 }
 
 /* ================================================================== */

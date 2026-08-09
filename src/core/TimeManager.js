@@ -23,6 +23,8 @@ export class TimeManager {
     this.dtWall = 0;
     this.dtCoord = 0;
     this.dtProper = 0;
+    this.requestedDtCoord = 0;
+    this.stepLimited = false;
     this.dilation = 1;          // dtau/dt corrente
     this.maxStep = 1 / 20;      // segundos de parede por quadro (evita saltos)
     this._last = 0;
@@ -39,12 +41,34 @@ export class TimeManager {
     this.wall += dt;
     this.frame++;
 
-    if (this.paused) { this.dtCoord = 0; this.dtProper = 0; return 0; }
+    if (this.paused) {
+      this.dtCoord = 0; this.dtProper = 0; this.requestedDtCoord = 0;
+      this.stepLimited = false;
+      return 0;
+    }
 
     this.dtCoord = dt * this.scale;
+    this.requestedDtCoord = this.dtCoord;
+    this.stepLimited = false;
     this.coordinate += this.dtCoord;
     this.dtProper = this.dtCoord * this.dilation;
     this.proper += this.dtProper;
+    return this.dtCoord;
+  }
+
+  /**
+   * Limita o avanço efetivo depois de conhecida a escala dinâmica local.
+   * O excedente não é fingido como integrado: relógios e diagnóstico refletem
+   * somente o intervalo que a física realmente conseguiu resolver.
+   */
+  limitCoordinateStep(maxDt) {
+    if (!Number.isFinite(maxDt) || maxDt <= 0 || this.dtCoord <= maxDt) return this.dtCoord;
+    const excess = this.dtCoord - maxDt;
+    this.dtCoord = maxDt;
+    this.dtProper = maxDt * this.dilation;
+    this.coordinate -= excess;
+    this.proper -= excess * this.dilation;
+    this.stepLimited = true;
     return this.dtCoord;
   }
 
@@ -57,6 +81,7 @@ export class TimeManager {
 
   reset() {
     this.coordinate = 0; this.proper = 0; this.dilation = 1;
+    this.requestedDtCoord = 0; this.stepLimited = false;
   }
 
   setScaleLog10(x) { this.scale = Math.pow(10, x); }

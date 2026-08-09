@@ -1,6 +1,6 @@
 /**
  * ControlPanel — gera os controles a partir do esquema de configuracao.
- * Cada controle exibe seu rotulo de fidelidade (EXATO / APROX / VISUAL).
+ * Cada controle exibe seu rotulo de fidelidade (FUND. / APROX / VISUAL).
  */
 
 import { SCHEMA } from '../core/SettingsManager.js';
@@ -8,7 +8,7 @@ import { BH_PRESETS, PROFILES } from '../universe/Presets.js';
 import { bus } from '../core/EventBus.js';
 import * as U from '../core/Units.js';
 import { C } from '../core/Constants.js';
-import { EXPORT_SIZES, WALLPAPER_PRESETS } from '../render/CaptureSystem.js';
+import { EXPORT_SIZES, WALLPAPER_PRESETS, planCapture } from '../render/CaptureSystem.js';
 import { CAMERA_PRESETS, CAMERA_PRESET_ORDER, applyCameraPreset } from '../control/CameraPresets.js';
 import { QUALITY_PRESETS, applyQuality } from '../render/QualityPresets.js';
 
@@ -23,7 +23,8 @@ const TABS = {
     'relativity.strength',
   ],
   't-disk': [
-    'disk.enabled', 'disk.inner', 'disk.outer', 'disk.thickness', 'disk.density',
+    'disk.enabled', 'disk.model', 'disk.band', 'disk.instrument',
+    'disk.inner', 'disk.outer', 'disk.thickness', 'disk.density',
     'disk.eddington', 'disk.emisSlope', 'disk.tempScale', 'disk.turbulence',
     '--Jatos relativisticos',
     'jets.enabled', 'jets.power', 'jets.opening', 'jets.length',
@@ -51,6 +52,14 @@ const TABS = {
     '--Audio',
     'audio.enabled', 'audio.volume', 'audio.vacuumSilence',
   ],
+  't-events': [
+    'events.mode',
+    '--Disrupcao de mare [C/D]',
+    'events.starMassSun', 'events.starRadiusSun', 'events.tdeBeta',
+    '--Binaria e ondas gravitacionais [C/B]',
+    'events.binaryM1Sun', 'events.binaryM2Sun', 'events.gwFrequency',
+    'events.distanceMpc', 'events.finalSpin',
+  ],
   't-univ': [
     'sky.milkyWay', 'sky.nebula', 'sky.galaxies', 'sky.dust',
     'render.skyBoost', 'render.starDensity',
@@ -63,7 +72,7 @@ const EXPORT_FIELDS = [
   'export.quality', 'export.supersample',
 ];
 
-const FID_LABEL = { exact: 'EXATO', approx: 'APROX', visual: 'VISUAL' };
+const FID_LABEL = { exact: 'FUND.', approx: 'APROX', visual: 'VISUAL' };
 
 export class ControlPanel {
   constructor(sim, app) {
@@ -81,14 +90,40 @@ export class ControlPanel {
 
   _build() {
     // abas
-    document.querySelectorAll('.tab').forEach((t) => {
-      t.addEventListener('click', () => {
-        document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
-        document.querySelectorAll('.tabpane').forEach((x) => x.classList.remove('active'));
+    const tabs = [...document.querySelectorAll('.tab')];
+    const activateTab = (t, focus = false) => {
+        tabs.forEach((x) => {
+          x.classList.remove('active');
+          x.setAttribute('aria-selected', 'false');
+          x.tabIndex = -1;
+        });
+        document.querySelectorAll('.tabpane').forEach((x) => {
+          x.classList.remove('active');
+          x.hidden = true;
+        });
         t.classList.add('active');
-        $(t.dataset.tab)?.classList.add('active');
+        t.setAttribute('aria-selected', 'true');
+        t.tabIndex = 0;
+        const pane = $(t.dataset.tab);
+        pane?.classList.add('active');
+        if (pane) pane.hidden = false;
+        if (focus) t.focus();
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => activateTab(t));
+      t.addEventListener('keydown', (e) => {
+        let j = i;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') j = 0;
+        else if (e.key === 'End') j = tabs.length - 1;
+        else return;
+        e.preventDefault();
+        activateTab(tabs[j], true);
       });
     });
+    const active = tabs.find((t) => t.classList.contains('active')) ?? tabs[0];
+    if (active) activateTab(active);
 
     for (const [pane, keys] of Object.entries(TABS)) {
       const host = $(pane);
@@ -102,6 +137,21 @@ export class ControlPanel {
           host.appendChild(this._control(k));
         }
       }
+    }
+
+    const eventHost = $('t-events');
+    if (eventHost) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'gw-waveform';
+      canvas.width = 640; canvas.height = 180;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'Diagrama de inspiral, intervalo de merger que requer dados NR e ringdown');
+      canvas.style.cssText = 'width:100%;height:92px;border:1px solid rgba(80,180,255,.25);background:#020711';
+      eventHost.appendChild(canvas);
+      const note = document.createElement('p');
+      note.className = 'note';
+      note.textContent = 'Inspiral: Peters–Mathews. Merger: bloqueado sem serie NR. Ringdown: QNM Kerr 220.';
+      eventHost.appendChild(note);
     }
 
     this._buildPresets();
@@ -119,7 +169,8 @@ export class ControlPanel {
     if (camHost) {
       for (const id of CAMERA_PRESET_ORDER) {
         const p = CAMERA_PRESETS[id];
-        const div = document.createElement('div');
+        const div = document.createElement('button');
+        div.type = 'button';
         div.className = 'preset';
         div.innerHTML = `<span class="pn">${p.label}</span>`
           + `<span class="pm">${p.distanceRg} r_g · ${p.inclinationDeg}°</span>`;
@@ -139,7 +190,8 @@ export class ControlPanel {
     const wallHost = $('wall-presets');
     if (wallHost) {
       for (const w of WALLPAPER_PRESETS) {
-        const div = document.createElement('div');
+        const div = document.createElement('button');
+        div.type = 'button';
         div.className = 'preset';
         div.innerHTML = `<span class="pn">${w.label}</span>`
           + `<span class="pm">${w.w}×${w.h}</span>`;
@@ -184,10 +236,14 @@ export class ControlPanel {
     const s = this.sim.settings;
     const w = s.get('export.width'), h = s.get('export.height');
     const ss = s.get('export.supersample');
-    const px = w * h * ss * ss;
-    const tiles = Math.ceil((w * ss) / 1024) * Math.ceil((h * ss) / 1024);
+    const plan = planCapture(w, h, ss, this.app.renderer?.capture.tileSize ?? 512);
+    const memory = (plan.estimatedPeakBytes / 1048576).toFixed(0);
     el.textContent = `${w}×${h} com ${ss}× supersampling = `
-      + `${(px / 1e6).toFixed(1)} milhoes de raios geodesicos, em ${tiles} ladrilhos.`;
+      + `${(plan.rays / 1e6).toFixed(1)} milhoes de raios, ${plan.tiles} ladrilhos, `
+      + `pico estimado ${memory} MiB. ${plan.safe ? 'Plano dentro do limite.' : `BLOQUEADO: ${plan.reasons.join('; ')}.`}`;
+    el.classList.toggle('crit', !plan.safe);
+    const btn = $('btn-capture');
+    if (btn) btn.disabled = !plan.safe;
   }
 
   _control(key) {
@@ -241,7 +297,9 @@ export class ControlPanel {
     lab.appendChild(span);
 
     const inp = document.createElement('input');
-    inp.type = 'range';
+    const numericExport = key === 'export.width' || key === 'export.height';
+    inp.type = numericExport ? 'number' : 'range';
+    if (numericExport) inp.className = 'number-input';
     if (meta.log) {
       inp.min = String(Math.log10(meta.min));
       inp.max = String(Math.log10(meta.max));
@@ -251,10 +309,13 @@ export class ControlPanel {
       inp.max = String(meta.max);
       inp.step = String(meta.step ?? 0.01);
     }
-    inp.addEventListener('input', () => {
+    const updateNumber = () => {
+      if (numericExport && inp.value === '') return;
       const raw = Number(inp.value);
       this._set(key, meta.log ? Math.pow(10, raw) : raw);
-    });
+    };
+    inp.addEventListener('input', updateNumber);
+    if (numericExport) inp.addEventListener('change', updateNumber);
     lab.appendChild(inp);
     this.inputs.set(key, { inp, kind: 'num', val, meta });
     wrap.appendChild(lab);
@@ -302,7 +363,8 @@ export class ControlPanel {
     if (!host) return;
     host.innerHTML = '';
     for (const p of BH_PRESETS) {
-      const div = document.createElement('div');
+      const div = document.createElement('button');
+      div.type = 'button';
       div.className = 'preset';
       div.dataset.id = p.id;
       div.innerHTML = `<span class="pn">${p.name}</span>`
@@ -319,7 +381,9 @@ export class ControlPanel {
 
   markPreset() {
     document.querySelectorAll('.preset').forEach((el) => {
-      el.classList.toggle('active', el.dataset.id === this.sim.presetId);
+      const active = el.dataset.id === this.sim.presetId;
+      el.classList.toggle('active', active);
+      if (el.dataset.id) el.setAttribute('aria-pressed', String(active));
     });
   }
 
@@ -355,8 +419,10 @@ export class ControlPanel {
     host.innerHTML = '';
     this.sim.navTargets.forEach((t, i) => {
       const d = this.sim.ship.position.distanceTo(t.position);
-      const div = document.createElement('div');
+      const div = document.createElement('button');
+      div.type = 'button';
       div.className = 'nav-item' + (i === this.sim.targetIndex ? ' active' : '');
+      if (i === this.sim.targetIndex) div.setAttribute('aria-current', 'true');
       div.innerHTML = `<span class="nn">${t.name}</span><span class="nd">${U.length(d)}</span>`;
       div.addEventListener('click', () => {
         this.sim.targetIndex = i;
@@ -393,6 +459,11 @@ export class ControlPanel {
       this.sync('*'); this.markPreset();
     });
     $('btn-export')?.addEventListener('click', () => this.sim.save.exportFile());
+    $('btn-import')?.addEventListener('click', async () => {
+      const ok = await this.sim.save.importFile();
+      this.app.toast(ok ? 'Sessao importada e validada.' : 'Arquivo invalido ou cancelado.', ok ? 'good' : 'crit');
+      if (ok) { this.sync('*'); this.markPreset(); this.app.requestSkyRebuild(); this.app.requestResize(); }
+    });
     $('btn-reset')?.addEventListener('click', () => {
       this.sim.settings.resetDefaults();
       this.sim.loadPreset(this.sim.presetId === 'custom' ? 'sgrA' : this.sim.presetId);
@@ -411,6 +482,10 @@ function optionLabel(key, o) {
   if (key === 'render.tonemap') return ['ACES filmico', 'Reinhard estendido', 'Linear (cientifico)'][o] ?? o;
   if (key === 'render.colorMode') return ['Fisico (corpo negro)', 'Educacional (falsa cor)'][o] ?? o;
   if (key === 'physics.gravityMode') return { newton: 'Newton puro', '1pn': 'Newton + 1PN + Lense-Thirring' }[o] ?? o;
+  if (key === 'disk.model') return { thin: 'Disco fino Newtoniano [C]', nt: 'Novikov–Thorne [B]', riaf: 'RIAF parametrico [C]', cinematic: 'Cinematografico [E]' }[o] ?? o;
+  if (key === 'disk.band') return { bolometric: 'Bolometrica', radio: 'Radio (falsa cor)', optical: 'Optico', xray: 'Raios X (falsa cor)', eht230: '230 GHz / EHT (falsa cor)' }[o] ?? o;
+  if (key === 'disk.instrument') return { none: 'Nenhuma', eht2017: 'EHT 2017 (somente RIAF/230 GHz)' }[o] ?? o;
+  if (key === 'events.mode') return { none: 'Desligada', tde: 'TDE educacional', binary: 'Binaria + GW' }[o] ?? o;
   if (key === 'ui.units') {
     return { auto: 'Automatica', m: 'metro', km: 'quilometro', au: 'UA',
       ly: 'ano-luz', pc: 'parsec', Rs: 'raio solar' }[o] ?? o;

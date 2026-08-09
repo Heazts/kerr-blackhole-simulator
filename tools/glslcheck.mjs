@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { cleanupBrowserSession, launchWebGLFirefox, serveWorkspaceFile } from './webglHarness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 8123;
@@ -119,12 +120,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE);
     return;
   }
-  const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
-  fs.readFile(f, (err, data) => {
-    if (err) { res.writeHead(404).end('404'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
-    res.end(data);
-  });
+  serveWorkspaceFile(req, res, ROOT, MIME);
 });
 
 let child = null;
@@ -160,9 +156,8 @@ function finish(rep) {
 }
 
 function cleanup() {
-  try { child?.kill(); } catch {}
+  cleanupBrowserSession({ child, profileDir });
   try { server.close(); } catch {}
-  try { if (profileDir) fs.rmSync(profileDir, { recursive: true, force: true }); } catch {}
 }
 
 const FIREFOX = [
@@ -170,26 +165,15 @@ const FIREFOX = [
   'C:/Program Files (x86)/Mozilla Firefox/firefox.exe',
 ].find((p) => fs.existsSync(p));
 
-server.listen(PORT, () => {
+server.listen(PORT, '127.0.0.1', () => {
   if (!FIREFOX) {
-    console.error('Firefox nao encontrado; abra http://localhost:' + PORT + ' manualmente.');
+    console.error('Firefox nao encontrado; abra http://127.0.0.1:' + PORT + ' manualmente.');
     return;
   }
-  profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glslcheck-'));
-  fs.writeFileSync(path.join(profileDir, 'user.js'), [
-    'user_pref("webgl.force-enabled", true);',
-    'user_pref("webgl.disable-fail-if-major-performance-caveat", true);',
-    'user_pref("webgl.disabled", false);',
-    'user_pref("gfx.webrender.software", true);',
-    'user_pref("browser.shell.checkDefaultBrowser", false);',
-    'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
-    'user_pref("toolkit.telemetry.enabled", false);',
-  ].join('\n'));
-
-  child = spawn(FIREFOX, [
-    '--headless', '--no-remote', '--profile', profileDir,
-    `http://localhost:${PORT}/__glslcheck`,
-  ], { stdio: 'ignore' });
+  const session = launchWebGLFirefox({ prefix: 'glslcheck',
+    url: `http://127.0.0.1:${PORT}/__glslcheck`,
+    prefs: ['user_pref("gfx.webrender.software", true);'] });
+  child = session.child; profileDir = session.profileDir;
 
   setTimeout(() => {
     if (!done) {

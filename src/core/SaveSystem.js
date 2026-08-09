@@ -6,8 +6,14 @@
  */
 
 import { Vec3, Quat } from './MathUtils.js';
+import { C } from './Constants.js';
 
 const KEY = 'kerr-sim-save-v1';
+
+const finite = (v, lo = -Number.MAX_VALUE, hi = Number.MAX_VALUE) =>
+  typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const finiteArray = (v, n, limit = Number.MAX_VALUE) =>
+  Array.isArray(v) && v.length === n && v.every((x) => finite(x, -limit, limit));
 
 export class SaveSystem {
   constructor(sim) { this.sim = sim; }
@@ -47,11 +53,34 @@ export class SaveSystem {
 
   restore(data) {
     if (!data || data.version !== 1) return false;
+    if (data.ship) {
+      if (!finiteArray(data.ship.position, 3, 1e24)
+          || !finiteArray(data.ship.velocity, 3, 10 * C.c)
+          || !finiteArray(data.ship.orientation, 4, 1)
+          || !finite(data.ship.properTime ?? 0, 0, 1e30)) return false;
+      const qn = Math.hypot(...data.ship.orientation);
+      if (qn < 1e-9) return false;
+    }
+    if (data.time && (!finite(data.time.coordinate ?? 0, 0, 1e40)
+        || !finite(data.time.proper ?? 0, 0, 1e40)
+        || !finite(data.time.scale ?? 1, 1e-6, 1e12))) return false;
+    if (data.universeTime !== undefined && !finite(data.universeTime, 0, 1e40)) return false;
+    if (data.mode !== undefined && !['free', 'ship', 'science'].includes(data.mode)) return false;
+    if (data.customBH) {
+      const b = data.customBH;
+      if (!finite(b.massSun, 1, 1e10) || !finite(b.spin, 0, 0.9999)
+          || !finite(b.tiltDeg ?? 0, 0, 90)
+          || !finite(b.eddingtonRatio ?? 0.1, 1e-8, 1)
+          || !finite(b.diskOuter ?? 24, 4, 120)
+          || !finite(b.diskThickness ?? 0.06, 0.005, 0.5)
+          || (b.jetsEnabled !== undefined && typeof b.jetsEnabled !== 'boolean')) return false;
+    }
+
     const s = this.sim;
-    s.settings.fromJSON(data.settings);
+    if (data.settings && !s.settings.fromJSON(data.settings, { strict: true })) return false;
     if (data.preset) s.loadPreset(data.preset, { keepShip: true });
     if (data.customBH) s.blackHole.set({
-      mass: data.customBH.massSun * 1.98847e30,
+        mass: data.customBH.massSun * C.Msun,
       spin: data.customBH.spin,
       tiltDeg: data.customBH.tiltDeg,
       eddingtonRatio: data.customBH.eddingtonRatio,
@@ -63,7 +92,7 @@ export class SaveSystem {
       s.ship.position.copy(Vec3.fromArray(data.ship.position));
       s.ship.velocity.copy(Vec3.fromArray(data.ship.velocity));
       const q = data.ship.orientation;
-      s.ship.orientation.copy(new Quat(q[0], q[1], q[2], q[3]));
+      s.ship.orientation.copy(new Quat(q[0], q[1], q[2], q[3]).normalize());
       s.ship.properTime = data.ship.properTime ?? 0;
     }
     if (data.time) {

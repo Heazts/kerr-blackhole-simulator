@@ -12,7 +12,8 @@ import { Vec3, clamp } from '../core/MathUtils.js';
 import { GravitySystem } from './GravitySystem.js';
 import * as K from './KerrMetric.js';
 import { initState, rk4Step, adaptiveStep, blToCartesian, cartesianToBL,
-         zamoBasisCartesian, horizonOuter } from './KerrGeodesic.js';
+         horizonOuter } from './KerrGeodesic.js';
+import { cartesianCoordinateVelocityToZamo } from './ObserverFrame.js';
 
 /* ------------------------------------------------------------------ */
 /*  Elementos orbitais keplerianos                                     */
@@ -178,14 +179,10 @@ export function predictKerrTrajectory(bh, posRel, vel, opts = {}) {
   const { r, theta, phi } = cartesianToBL(p.x / rg, p.y / rg, p.z / rg, a);
   if (r <= horizonOuter(a)) return { points: new Float32Array(0), status: 'inside', periapsis: 0 };
 
-  // 3-velocidade medida pelo ZAMO local (em unidades de c)
-  const basis = zamoBasisCartesian(r, theta, phi, a);
+  // dx/dt da carta -> 3-velocidade fisica medida pelo ZAMO local.
   const beta = v.clone().mul(1 / C.c);
-  const n = [
-    beta.x * basis.er.x + beta.y * basis.er.y + beta.z * basis.er.z,
-    beta.x * basis.eh.x + beta.y * basis.eh.y + beta.z * basis.eh.z,
-    beta.x * basis.ep.x + beta.y * basis.ep.y + beta.z * basis.ep.z,
-  ];
+  const converted = cartesianCoordinateVelocityToZamo(beta, r, theta, phi, a);
+  const n = converted.v.every(Number.isFinite) ? [...converted.v] : [0, 0, 0];
   const sp = Math.hypot(n[0], n[1], n[2]);
   if (sp >= 0.9999999) { const k = 0.9999999 / sp; n[0] *= k; n[1] *= k; n[2] *= k; }
 

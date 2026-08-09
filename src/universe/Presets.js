@@ -146,6 +146,7 @@ export function presetToBlackHoleParams(p) {
     mass: p.massSun * C.Msun,
     spin: p.spin,
     eddingtonRatio: p.eddingtonRatio,
+    diskModel: p.diskModel ?? (p.eddingtonRatio < 1e-3 ? 'riaf' : 'nt'),
     diskOuter: p.diskOuter,
     diskThickness: p.diskThickness,
     emisSlope: p.emisSlope ?? 3.0,
@@ -166,6 +167,7 @@ export const PROFILES = {
     note: 'Escalas, massas e brilhos fisicamente plausiveis. Todos os efeitos '
         + 'relativisticos ativos. Sem som no vacuo. Proporcoes astronomicas preservadas.',
     settings: {
+      'disk.model': 'nt',
       'relativity.aberration': true,
       'relativity.doppler': true,
       'relativity.beaming': true,
@@ -193,6 +195,7 @@ export const PROFILES = {
         + 'e densidade estelar aumentados alem do fisicamente correto. Os numeros '
         + 'do painel cientifico continuam corretos — apenas a imagem e realcada.',
     settings: {
+      'disk.model': 'cinematic',
       'relativity.aberration': true,
       'relativity.doppler': true,
       'relativity.beaming': true,

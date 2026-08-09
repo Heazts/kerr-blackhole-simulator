@@ -37,6 +37,7 @@ export const EXPORT_SIZES = [
   { id: 'fhd',  w: 1920, h: 1080, label: '1920 × 1080 (Full HD)' },
   { id: 'qhd',  w: 2560, h: 1440, label: '2560 × 1440 (2K)' },
   { id: 'uhd',  w: 3840, h: 2160, label: '3840 × 2160 (4K)' },
+  { id: 'uhd5k', w: 5120, h: 2880, label: '5120 × 2880 (5K)' },
   { id: 'uhd8k', w: 7680, h: 4320, label: '7680 × 4320 (8K)' },
 ];
 
@@ -51,6 +52,33 @@ export const WALLPAPER_PRESETS = [
 
 const NAME_BASE = 'BuracoNegro';
 const COUNTER_KEY = 'kerr-export-counter';
+const MAX_CANVAS_DIMENSION = 16384;
+const MAX_ESTIMATED_PEAK_BYTES = 384 * 1024 * 1024;
+
+/** Plano único usado pela interface e pelo executor. */
+export function planCapture(width, height, supersample = 2, tileSize = 512) {
+  const w = Math.max(64, Math.round(Number(width) || 0));
+  const h = Math.max(64, Math.round(Number(height) || 0));
+  const ss = Math.max(1, Math.min(3, Math.round(Number(supersample) || 1)));
+  const fullW = w * ss, fullH = h * ss;
+  const tile = Math.max(64, Math.floor(tileSize / ss) * ss);
+  const cols = Math.ceil(fullW / tile), rows = Math.ceil(fullH / tile);
+  const finalBytes = w * h * 4;
+  // Canvas, cópia de codificação e buffers temporários do tile/passe de exposição.
+  const estimatedPeakBytes = Math.ceil(finalBytes * 2.25 + tile * tile * 20 + 1280 * 720 * 16);
+  const reasons = [];
+  if (w > MAX_CANVAS_DIMENSION || h > MAX_CANVAS_DIMENSION) {
+    reasons.push(`dimensao excede o limite conservador de ${MAX_CANVAS_DIMENSION}px`);
+  }
+  if (estimatedPeakBytes > MAX_ESTIMATED_PEAK_BYTES) {
+    reasons.push(`pico estimado de ${(estimatedPeakBytes / 1048576).toFixed(0)} MiB excede 384 MiB`);
+  }
+  return {
+    width: w, height: h, supersample: ss, fullW, fullH, tile,
+    cols, rows, tiles: cols * rows, rays: fullW * fullH,
+    finalBytes, estimatedPeakBytes, safe: reasons.length === 0, reasons,
+  };
+}
 
 export class CaptureSystem {
   constructor(renderer) {
@@ -93,9 +121,13 @@ export class CaptureSystem {
     const gl = this.gl;
     const r = this.renderer;
 
-    const width = Math.max(64, Math.round(o.width ?? 3840));
-    const height = Math.max(64, Math.round(o.height ?? 2160));
-    const ss = Math.max(1, Math.min(3, Math.round(o.supersample ?? 2)));
+    const plan = planCapture(o.width ?? 3840, o.height ?? 2160,
+      o.supersample ?? 2, this.tileSize);
+    if (!plan.safe) {
+      this.busy = false;
+      throw new Error(`plano de captura inseguro: ${plan.reasons.join('; ')}`);
+    }
+    const { width, height, supersample: ss, fullW, fullH, tile, cols, rows, tiles: total } = plan;
     const fmt = EXPORT_FORMATS[o.format] ?? EXPORT_FORMATS.png;
     const onProgress = o.onProgress ?? (() => {});
 
@@ -114,9 +146,6 @@ export class CaptureSystem {
       sim.settings.set('render.adaptiveQuality', false, true);
       sim.perf.maxSteps = Math.max(prev.maxSteps, o.maxSteps ?? 360);
       sim.perf.stepScale = Math.min(prev.stepScale, o.stepScale ?? 0.85);
-
-      const fullW = width * ss;
-      const fullH = height * ss;
 
       // A camera enquadra por FOV VERTICAL; ao mudar a proporcao, manter o
       // enquadramento horizontal exige recalcular. Preservamos o campo
@@ -142,11 +171,6 @@ export class CaptureSystem {
         this._postOpts(sim, fullW, fullH), pw, ph);
 
       // ---- 2. ladrilhos ----
-      const tile = Math.max(64, Math.floor(this.tileSize / ss) * ss);
-      const cols = Math.ceil(fullW / tile);
-      const rows = Math.ceil(fullH / tile);
-      const total = cols * rows;
-
       const canvas = document.createElement('canvas');
       canvas.width = width; canvas.height = height;
       const ctx = canvas.getContext('2d', { willReadFrequently: false });
@@ -194,6 +218,7 @@ export class CaptureSystem {
       const name = `${NAME_BASE}${this._nextSuffix()}.${fmt.ext}`;
       this.lastInfo = {
         width, height, supersample: ss, tiles: total,
+        estimatedPeakBytes: plan.estimatedPeakBytes,
         format: fmt.mime, bytes: blob.size,
         seconds: (performance.now() - t0) / 1000,
         name,

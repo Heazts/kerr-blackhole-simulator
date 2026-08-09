@@ -17,6 +17,8 @@ import { GravitySystem } from '../physics/GravitySystem.js';
 import { RelativitySystem } from '../physics/RelativitySystem.js';
 import { predictKerrTrajectory, predictNewtonianTrajectory, classifyOrbit } from '../physics/OrbitalMechanics.js';
 import * as K from '../physics/KerrMetric.js';
+import { TransientSystem } from '../physics/TransientModels.js';
+import { cameraObserverFrame } from '../physics/ObserverFrame.js';
 
 import { UniverseManager, Body } from '../universe/UniverseManager.js';
 import { BH_PRESETS, presetById, presetToBlackHoleParams, PROFILES } from '../universe/Presets.js';
@@ -33,6 +35,7 @@ export class SimulationManager {
     this.fo = new FloatingOriginSystem();
     this.gravity = new GravitySystem();
     this.relativity = new RelativitySystem();
+    this.transients = new TransientSystem(this.settings);
     this.universe = new UniverseManager();
     this.blackHole = new BlackHole({ mass: 1e6 * C.Msun, spin: 0.9 });
     this.ship = new SpaceshipController(this.settings, this.gravity);
@@ -66,6 +69,7 @@ export class SimulationManager {
     s.set('bh.spin', p.spin, true);
     s.set('bh.tiltDeg', p.tiltDeg ?? 0, true);
     s.set('disk.eddington', p.eddingtonRatio, true);
+    s.set('disk.model', p.diskModel ?? (p.eddingtonRatio < 1e-3 ? 'riaf' : 'nt'), true);
     s.set('disk.outer', p.diskOuter, true);
     s.set('disk.thickness', p.diskThickness, true);
     s.set('disk.emisSlope', p.emisSlope ?? 3.0, true);
@@ -95,6 +99,7 @@ export class SimulationManager {
       tiltDeg: s.get('bh.tiltDeg'),
       tiltAzimuthDeg: s.get('bh.tiltAzimuth'),
       eddingtonRatio: s.get('disk.eddington'),
+      diskModel: s.get('disk.model'),
       diskInner: s.get('disk.inner') > 0 ? s.get('disk.inner') : null,
       diskOuter: s.get('disk.outer'),
       diskThickness: s.get('disk.thickness'),
@@ -221,7 +226,7 @@ export class SimulationManager {
     const s = this.settings;
     this.time.scale = Math.pow(10, s.get('time.scale'));
     this.time.paused = s.get('time.paused');
-    const dt = this.time.tick(nowMs);
+    let dt = this.time.tick(nowMs);
 
     this.relativity.enableAberration = s.get('relativity.aberration');
     this.relativity.enableDoppler = s.get('relativity.doppler');
@@ -230,11 +235,15 @@ export class SimulationManager {
     this.gravity.mode = s.get('physics.gravityMode');
 
     if (dt > 0) {
-      // subdivide passos grandes para nao perder precisao orbital
+      // O avanço solicitado pode ser enorme (até 1e12 ×). Resolve no máximo
+      // 24 passos de 2% da escala dinâmica local e registra a limitação, em vez
+      // de aumentar silenciosamente o passo e tornar o resultado dependente do FPS.
       const bh = this.blackHole;
       const r = this.ship.position.distanceTo(bh.position);
       const tDyn = Math.max(1e-6, Math.sqrt(r ** 3 / (C.G * Math.max(bh.mass, 1))));
-      const n = clamp(Math.ceil(dt / (tDyn * 0.02)), 1, 24);
+      const maxPhysicalStep = tDyn * 0.02;
+      dt = this.time.limitCoordinateStep(maxPhysicalStep * 24);
+      const n = clamp(Math.ceil(dt / maxPhysicalStep), 1, 24);
       const h = dt / n;
       for (let i = 0; i < n; i++) {
         this.universe.update(h);
@@ -248,6 +257,8 @@ export class SimulationManager {
       // andarem juntos, o que e fisicamente FALSO mas menos confuso
       this.time.setDilation(s.get('relativity.timeDilation') ? this.ship.dilation : 1);
     }
+
+    this.transients.update(dt, this.blackHole);
 
     this.camera.update(this.time.dtWall, this.ship);
     this.fo.update(this.camera.position, this.universe.bodies);
@@ -277,7 +288,9 @@ export class SimulationManager {
     const ship = this.ship;
     const d = {};
 
-    const rel = Vec3.sub(ship.position, bh.position);
+    // O observador e a camera. No cockpit ela coincide com a linha de mundo
+    // da nave; no modo cientifico ela representa uma tetrade ZAMO local.
+    const rel = Vec3.sub(this.camera.position, bh.position);
     const r = rel.length();
     d.distance = r;
     d.rRg = r / bh.rg;
@@ -297,18 +310,19 @@ export class SimulationManager {
       phi: Math.atan2(p.y, p.x),
     };
 
-    d.speed = ship.speed;
-    d.beta = ship.beta;
-    d.gamma = ship.gamma;
-    d.properAccel = ship.lastAccelMag;
-    d.regime = ship.regime;
+    const observer = cameraObserverFrame(this.camera, bh);
+    d.beta = Math.min(0.999999999, Math.hypot(...observer.beta));
+    d.speed = d.beta * C.c;
+    d.gamma = RelativitySystem.gamma(d.beta);
+    d.properAccel = this.camera.mount === 'cockpit' ? ship.lastAccelMag : bh.hoverAcceleration(r);
+    d.regime = this.camera.mount === 'orbit' ? 'zamo-event' : ship.regime;
+    d.observerKind = observer.kind;
 
     // dilatacao temporal
-    d.dilation = ship.dilation;
-    const gravDil = bh.staticDilation(r, d.bl.theta);
-    d.dilationGrav = Number.isFinite(gravDil) ? gravDil : bh.zamoDilation(r, d.bl.theta);
-    d.dilationKin = 1 / ship.gamma;
-    d.redshift = Number.isFinite(gravDil) && gravDil > 0 ? 1 / gravDil - 1 : Infinity;
+    d.dilationGrav = observer.zamo.alpha;
+    d.dilationKin = 1 / d.gamma;
+    d.dilation = this.camera.mount === 'orbit' ? observer.zamo.alpha : ship.dilation;
+    d.redshift = observer.zamo.alpha > 0 ? 1 / observer.zamo.alpha - 1 : Infinity;
 
     // gravidade aparente e orbita
     d.hoverAccel = bh.hoverAcceleration(r);
@@ -323,15 +337,21 @@ export class SimulationManager {
     d.spagOutside = bh.spaghettifiesOutsideHorizon;
 
     // corpo mais proximo
-    const near = this.universe.nearest(ship.position);
+    const near = this.universe.nearest(this.camera.position);
     d.nearest = near.body;
     d.nearestDistance = near.distance;
 
     // classificacao orbital
-    d.orbit = classifyOrbit(bh, rel, ship.velocity);
+    // A classificacao orbital pertence a linha de mundo da nave. Em modo
+    // cientifico `rel` aponta para o evento da camera ZAMO e nao para a nave.
+    const shipRel = Vec3.sub(ship.position, bh.position);
+    d.orbit = classifyOrbit(bh, shipRel, ship.velocity);
 
     d.fps = this.perf.fps;
     d.steps = this.perf.maxSteps;
+    d.timeStepLimited = this.time.stepLimited;
+    d.timeRequested = this.time.requestedDtCoord;
+    d.timeIntegrated = this.time.dtCoord;
     d.bodyUnit = this.fo.bodyUnit;
 
     this.diagnostics = d;
@@ -357,6 +377,10 @@ export class SimulationManager {
     if (d.insideErgo && !d.insideHorizon) a.push({ level: 'info', text: 'DENTRO DA ERGOSFERA — ARRASTE OBRIGATORIO' });
     if (d.beta > 0.5) a.push({ level: 'info', text: `v = ${(d.beta).toFixed(3)} c` });
     if (d.dilation < 0.5) a.push({ level: 'info', text: `TEMPO LOCAL A ${(d.dilation * 100).toFixed(1)}% DO EXTERNO` });
+    if (d.timeStepLimited) {
+      const pct = 100 * d.timeIntegrated / Math.max(d.timeRequested, 1e-30);
+      a.push({ level: 'info', text: `AVANCO TEMPORAL LIMITADO — ${pct.toFixed(3)}% INTEGRADO` });
+    }
     for (const w of this.ship.warnings) a.push({ level: 'crit', text: w });
     this.alerts = a;
   }
@@ -449,6 +473,9 @@ export class SimulationManager {
   }
 
   _onSettingChanged(k) {
+    if (k === '*' && this.presetId !== 'custom') {
+      this.blackHole.set({ diskModel: this.settings.get('disk.model') });
+    }
     if (k === '*' || k.startsWith('bh.') || k.startsWith('disk.') || k.startsWith('jets.')) {
       if (this.presetId === 'custom') this.applyCustomBlackHole();
       else if (k !== '*') this._patchBlackHole(k);
@@ -467,6 +494,7 @@ export class SimulationManager {
       'bh.massSun': () => bh.set({ mass: s.get('bh.massSun') * C.Msun }),
       'bh.prograde': () => bh.set({ prograde: s.get('bh.prograde') }),
       'disk.enabled': () => bh.set({ diskEnabled: s.get('disk.enabled') }),
+      'disk.model': () => bh.set({ diskModel: s.get('disk.model') }),
       'disk.inner': () => bh.set({ diskInner: s.get('disk.inner') > 0 ? s.get('disk.inner') : null }),
       'disk.outer': () => bh.set({ diskOuter: s.get('disk.outer') }),
       'disk.thickness': () => bh.set({ diskThickness: s.get('disk.thickness') }),

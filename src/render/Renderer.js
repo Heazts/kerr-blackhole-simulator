@@ -12,6 +12,8 @@ import { RayTracingSystem } from './RayTracingSystem.js';
 import { PostProcess } from './PostProcess.js';
 import { CaptureSystem } from './CaptureSystem.js';
 import { QUALITY_PRESETS } from './QualityPresets.js';
+import { TransientRenderSystem } from './TransientRenderSystem.js';
+import { GpuTelemetry } from './GpuTelemetry.js';
 
 export class Renderer {
   constructor(canvas) {
@@ -39,8 +41,10 @@ export class Renderer {
 
     this.sky = new SkyRenderer(gl, this.caps);
     this.tracer = new RayTracingSystem(gl, this.caps);
+    this.transient = new TransientRenderSystem(gl);
     this.post = new PostProcess(gl);
     this.capture = new CaptureSystem(this);
+    this.telemetry = new GpuTelemetry(gl);
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = 1; this.height = 1;
@@ -49,7 +53,7 @@ export class Renderer {
   }
 
   buildSky(settings) {
-    const q = QUALITY_PRESETS[settings.get('render.quality')] ?? QUALITY_PRESETS.qhd;
+    const q = QUALITY_PRESETS[settings.get('render.quality')] ?? QUALITY_PRESETS.medium;
     this.sky.setResolution(q.skyWidth, q.starField);
     this.sky.build({
       milkyWay: settings.get('sky.milkyWay'),
@@ -60,6 +64,7 @@ export class Renderer {
       magLimit: 6.6,
       seed: 3.17,
     });
+    this.telemetry.estimate(this.renderWidth, this.renderHeight, this.width, this.height, this.sky.width, this.sky.height);
   }
 
   resize(cssW, cssH, scale = 1) {
@@ -78,12 +83,15 @@ export class Renderer {
       this.tracer.resize(rw, rh);
       this.post.resize(rw, rh);
     }
+    this.telemetry.estimate(rw, rh, w, h, this.sky.width, this.sky.height);
   }
 
   render(state) {
     const gl = this.gl;
+    this.telemetry.begin();
     state.skyTexture = this.sky.texture;
     this.tracer.render(state);
+    this.transient.render(state, this.tracer.target);
 
     const s = state.settings;
     this.post.render(
@@ -110,6 +118,7 @@ export class Renderer {
       },
       this.width, this.height,
     );
+    this.telemetry.end();
     gl.flush();
   }
 
@@ -128,6 +137,8 @@ export class Renderer {
     this.capture.dispose();
     this.sky.dispose();
     this.tracer.dispose();
+    this.transient.dispose();
     this.post.dispose();
+    this.telemetry.dispose();
   }
 }

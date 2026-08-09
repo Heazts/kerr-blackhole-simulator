@@ -9,6 +9,8 @@
  *      por isso e limitado e reportado no painel)
  */
 
+import { QUALITY_PRESETS } from '../render/QualityPresets.js';
+
 export class PerformanceManager {
   constructor(settings) {
     this.settings = settings;
@@ -20,6 +22,7 @@ export class PerformanceManager {
     this.targetMs = 1000 / 55;
     this.cooldown = 0;
     this.resolutionScale = settings.get('render.resolutionScale');
+    this.baseResolutionScale = this.resolutionScale;
     this.maxSteps = settings.get('render.maxSteps');
     this.stepScale = settings.get('render.stepScale');
     this.degraded = false;
@@ -27,11 +30,21 @@ export class PerformanceManager {
   }
 
   syncFromSettings() {
-    this.resolutionScale = this.settings.get('render.resolutionScale');
+    this.resolutionScale = this.baseResolutionScale;
     this.maxSteps = this.settings.get('render.maxSteps');
     this.stepScale = this.settings.get('render.stepScale');
     this.degraded = false;
     this.lastAction = '';
+  }
+
+  /** Recebe a escala resultante do teto do preset × escolha do usuário. */
+  setResolutionBase(value) {
+    const next = Math.max(0.2, Math.min(1.5, Number(value) || 1));
+    const wasAtBase = Math.abs(this.resolutionScale - this.baseResolutionScale) < 1e-3;
+    this.baseResolutionScale = next;
+    if (wasAtBase || !this.settings.get('render.adaptiveQuality') || this.resolutionScale > next) {
+      this.resolutionScale = next;
+    }
   }
 
   sample(dtMs) {
@@ -54,8 +67,12 @@ export class PerformanceManager {
     if (this.cooldown > 0) { this.cooldown--; return; }
     if (this.count < 8) return;
 
-    const baseRes = this.settings.get('render.resolutionScale');
+    const baseRes = this.baseResolutionScale;
     const baseSteps = this.settings.get('render.maxSteps');
+    const scientific = this.settings.profile === 'realistic';
+    const budget = QUALITY_PRESETS[this.settings.get('render.quality')] ?? QUALITY_PRESETS.medium;
+    const minSteps = scientific ? Math.min(baseSteps, budget.minScientificSteps) : 70;
+    const minResolution = scientific ? budget.minResolutionScale : 0.25;
 
     if (this.frameMs > this.targetMs * 1.35) {
       /* Resposta PROPORCIONAL ao quanto se esta fora do alvo.
@@ -64,16 +81,18 @@ export class PerformanceManager {
          travamento antes de melhorar. O custo escala com a area, entao o
          fator de resolucao certo e sqrt(alvo/medido). */
       const over = this.frameMs / this.targetMs;
-      if (this.resolutionScale > 0.25) {
+      if (this.resolutionScale > minResolution) {
         const want = this.resolutionScale / Math.sqrt(Math.min(over, 6));
-        this.resolutionScale = Math.max(0.25, Math.min(this.resolutionScale * 0.97, want));
+        this.resolutionScale = Math.max(minResolution, Math.min(this.resolutionScale * 0.97, want));
         this.lastAction = 'resolucao ↓';
-      } else if (this.maxSteps > 70) {
-        this.maxSteps = Math.max(70, Math.floor(this.maxSteps / Math.min(over, 2.2)));
+      } else if (this.maxSteps > minSteps) {
+        this.maxSteps = Math.max(minSteps, Math.floor(this.maxSteps / Math.min(over, 2.2)));
         this.lastAction = 'passos ↓';
-      } else if (this.stepScale < 2.2) {
+      } else if (!scientific && this.stepScale < 2.2) {
         this.stepScale = Math.min(2.2, this.stepScale * 1.15);
         this.lastAction = 'passo maior ↓precisao';
+      } else if (scientific) {
+        this.lastAction = 'piso cientifico';
       }
       this.degraded = true;
       /* Espera de ~300 ms de TEMPO REAL, nao um numero fixo de quadros.
@@ -103,9 +122,13 @@ export class PerformanceManager {
       fps: this.fps,
       frameMs: this.frameMs,
       resolutionScale: this.resolutionScale,
+      configuredResolutionScale: this.settings.get('render.resolutionScale'),
+      configuredMaxSteps: this.settings.get('render.maxSteps'),
       maxSteps: this.maxSteps,
       stepScale: this.stepScale,
       degraded: this.degraded,
+      accuracyDegraded: this.maxSteps < this.settings.get('render.maxSteps')
+        || this.stepScale > this.settings.get('render.stepScale') + 1e-6,
       action: this.lastAction,
     };
   }

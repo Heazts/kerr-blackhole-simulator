@@ -34,6 +34,7 @@ export class BlackHole {
 
     // disco
     this.diskEnabled = p.diskEnabled ?? true;
+    this.diskModel = p.diskModel ?? 'nt';
     this.diskInner = p.diskInner ?? null;      // null => usa a ISCO
     this.diskOuter = p.diskOuter ?? 24;        // r_g
     this.diskThickness = p.diskThickness ?? 0.06;  // H/R
@@ -255,17 +256,20 @@ export class BlackHole {
 
   /** Temperatura maxima do disco (ocorre em r = (49/36) r_in) */
   _peakTemperature() {
+    if (this.diskModel === 'riaf') return 1e10;
     const rin = this.rDiskIn * this.rg;
     return this.diskTemperature((49 / 36) * rin);
   }
 
   /** Frequencia/comprimento de onda de pico (lei de Wien) */
   get diskPeakWavelength() {
+    if (this.diskModel === 'riaf') return 1.3e-3;
     return this.diskPeakT > 0 ? C.b_wien / this.diskPeakT : Infinity;
   }
 
   /** Faixa espectral dominante do disco, em texto */
   get diskBand() {
+    if (this.diskModel === 'riaf') return 'radio/submilimetrico (RIAF parametrico)';
     const l = this.diskPeakWavelength;
     if (l > 1e-3) return 'radio/microondas';
     if (l > 7e-7) return 'infravermelho';
@@ -295,6 +299,7 @@ export class BlackHole {
       eficiencia: this.efficiency,
       T_disco_pico_K: this.diskPeakT,
       banda: this.diskBand,
+      modelo_disco: this.diskModel,
       L_Edd_W: this.lEdd,
     };
   }
