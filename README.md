@@ -413,12 +413,6 @@ que os 62 controles têm rótulo de fidelidade, que o modo comparação monta as
 8 linhas, que o empuxo move a nave, que salvar/carregar funciona — e que a
 cena renderiza conteúdo sem que o espaço deixe de ser majoritariamente escuro.
 
-## Desempenho
-
-O custo é dominado pela integração geodésica: ~4 avaliações do lado direito
-por passo, ~150 passos, por pixel. Medido na máquina de teste (Intel HD
-integrada de ~2012, headless — a GPU mais fraca que se pode esperar):
-
 | Configuração | Resolução | ms/quadro |
 |---|---|---|
 | Padrão | 960×540 | ~583 |
