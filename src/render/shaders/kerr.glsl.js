@@ -31,11 +31,15 @@ uniform int   uLensingMode;   // 0 = espaco plano (comparacao), 1 = geodesica co
 
 // disco
 uniform int   uDiskOn;
+uniform int   uDiskModel;           // 0 fino, 1 NT, 2 RIAF, 3 cinematico
+uniform int   uDiskBand;            // 0 bol., 1 radio, 2 optico, 3 X, 4 EHT 230 GHz
 uniform float uDiskIn, uDiskOut;   // r_g
 uniform float uDiskH;              // H/R
 uniform float uDiskDensity;
 uniform float uDiskTpeak;          // K
 uniform float uDiskFnorm;          // 1/f_max do perfil radial
+uniform float uNtFlux[64];         // perfil Page-Thorne normalizado
+uniform float uNtLogMin, uNtLogMax;
 uniform float uDiskTurb;
 uniform float uDiskEmisSlope;   // expoente do brilho superficial ~ r^-p
 uniform float uDiskTime;
@@ -212,11 +216,26 @@ float staticRedshift(float r, float th){
 }
 
 /* Perfil radial de temperatura efetiva (Shakura-Sunyaev, torque nulo em r_in) */
-float diskTemp(float rho){
+float ntFlux(float rho){
+  float x = clamp((log(max(rho, 1e-6)) - uNtLogMin)/max(uNtLogMax-uNtLogMin, 1e-6), 0.0, 1.0)*63.0;
+  int i = int(floor(x));
+  int j = min(i + 1, 63);
+  return mix(uNtFlux[i], uNtFlux[j], fract(x));
+}
+
+float diskFlux(float rho){
   if(rho <= uDiskIn) return 0.0;
   float x = uDiskIn/rho;
   float f = x*x*x*(1.0 - sqrt(x));
-  return uDiskTpeak*pow(max(f,0.0)*uDiskFnorm, 0.25);
+  if(uDiskModel == 1) return ntFlux(rho);
+  if(uDiskModel == 2) return pow(x, 2.5);
+  return max(f,0.0)*uDiskFnorm;
+}
+
+float diskTemp(float rho){
+  float f = diskFlux(rho);
+  if(uDiskModel == 2) return 1.0e10*pow(max(rho/uDiskIn, 1.0), -0.5);
+  return uDiskTpeak*pow(max(f,0.0), 0.25);
 }
 
 /* Densidade do plasma em coordenadas cilindricas (rho, z, phi).
@@ -225,7 +244,8 @@ float diskTemp(float rho){
 float diskDensity(float rho, float z, float phi, out float temp){
   temp = 0.0;
   if(rho < uDiskIn || rho > uDiskOut) return 0.0;
-  float H = max(uDiskH*rho, 0.03);
+  float aspect = (uDiskModel == 2) ? max(uDiskH, 0.28) : uDiskH;
+  float H = max(aspect*rho, 0.03);
   float vert = exp(-0.5*(z*z)/(H*H));
   if(vert < 0.0025) return 0.0;
 
@@ -243,13 +263,14 @@ float diskDensity(float rho, float z, float phi, out float temp){
   float t2 = fbm(q*3.9 + vec3(11.0, 3.0, 7.0), 2, 2.4, 0.5);
   float spiral = 0.5 + 0.5*sin(ang*2.0 + lr*8.0 - uDiskTime*0.12);
 
-  float d = mix(1.0, t1*1.45, 0.72*uDiskTurb);
+  float visualTurb = (uDiskModel == 3) ? max(uDiskTurb, 1.25) : uDiskTurb;
+  float d = mix(1.0, t1*1.45, 0.72*visualTurb);
   d *= mix(1.0, 0.55 + 0.95*t2, 0.45*uDiskTurb);
   d *= mix(1.0, 0.6 + 0.6*spiral, 0.30*uDiskTurb);
 
   d *= smoothstep(uDiskIn, uDiskIn*1.16 + 0.35, rho);          // borda interna afila
   d *= 1.0 - smoothstep(uDiskOut*0.70, uDiskOut, rho);          // borda externa esmaece
-  d *= pow(uDiskIn/max(rho,1e-3), 0.85);                        // densidade superficial
+  d *= pow(uDiskIn/max(rho,1e-3), (uDiskModel == 2) ? 1.5 : 0.85);
 
   return max(d, 0.0)*vert*uDiskDensity;
 }
@@ -452,17 +473,23 @@ Trace traceKerr(vec3 ro, vec3 rd, float jitter){
           float Tobs = (uDopplerOn == 1 || uRedshiftOn == 1) ? temp*g : temp;
           float g3 = (uBeamingOn == 1) ? g*g*g : 1.0;
 
-          /* Emissividade no referencial do fluido, normalizada pelo pico.
-             Como T ~ r^(-3/4) longe da borda interna, usar o expoente
-             4*p/3 sobre (T/Tpico) da um brilho superficial ~ r^(-p).
-             p = 3  -> disco fino de Novikov-Thorne (o padrao)
-             p ~ 1.5 -> fluxo quente opticamente fino (RIAF), tipo Sgr A*
-             O perfil de TEMPERATURA (e portanto a COR) nao muda com p. */
-          float rel = temp/max(uDiskTpeak, 1.0);
-          float j = pow(max(rel, 1e-6), uDiskEmisSlope*1.3333333);
+          /* Coeficientes no referencial comovel do fluido. O disco fino usa
+             o fluxo superficial do modelo selecionado; RIAF usa a lei
+             opticamente fina parametrica. O modo cinematico mantem o perfil
+             livre r^-p e e rotulado como visual na interface. */
+          float flux = diskFlux(rho);
+          float j = (uDiskModel == 3)
+            ? pow(max(uDiskIn/rho, 1e-6), uDiskEmisSlope)
+            : max(flux, 1e-8);
 
           vec3 col;
-          if(uColorMode == 0){
+          if(uDiskBand == 1){
+            col = vec3(0.55, 0.72, 1.0);       // radio: falsa cor declarada
+          }else if(uDiskBand == 3){
+            col = vec3(0.58, 0.78, 1.0);       // raios X: falsa cor declarada
+          }else if(uDiskBand == 4){
+            col = vec3(1.0, 0.46, 0.08);       // paleta EHT: falsa cor
+          }else if(uColorMode == 0){
             col = blackbodyRGB(max(Tobs, 700.0));
           }else{
             // [VISUAL] falsa cor: log T remapeado para contraste didatico
@@ -470,9 +497,19 @@ Trace traceKerr(vec3 ro, vec3 rd, float jitter){
             col = falseColor(tt);
           }
 
-          // I_obs += g^3 * j' * dlambda   (ver derivacao no README)
-          T.emission += col*(j*g3*dens*h*uDiskBrightness)*T.transmit;
-          T.transmit *= exp(-dens*h*0.5*uDiskDensity);
+          /* Solucao formal por celula da transferencia covariante:
+               d(I_nu/nu^3)/dlambda = j_nu/nu^2 - nu alpha_nu I_nu/nu^3.
+             Para coeficientes constantes na celula,
+               dI_obs = g^3 S_nu (1-exp(-dTau)).
+             h/g aproxima o comprimento proprio percorrido no fluido porque
+             E_emit/E_obs = 1/g. A geometria do plasma continua C (nao GRMHD). */
+          float opacity = (uDiskModel == 2) ? 0.035 : ((uDiskModel == 3) ? 0.35 : 2.0);
+          float dlFluid = h/max(g, 0.05);
+          float dTau = clamp(opacity*dens*dlFluid, 0.0, 40.0);
+          float absorbed = 1.0 - exp(-dTau);
+          float source = j/max(opacity, 1e-5);
+          T.emission += col*(g3*source*absorbed*uDiskBrightness)*T.transmit;
+          T.transmit *= exp(-dTau);
         }
       }
       if(uJetsOn == 1){

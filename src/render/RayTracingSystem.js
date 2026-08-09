@@ -19,6 +19,8 @@ import { FS_QUAD_VS } from './shaders/post.glsl.js';
 import { Vec3, mat3FromBasis, mat3Transpose } from '../core/MathUtils.js';
 import { C } from '../core/Constants.js';
 import { equatorialToGalacticMatrix } from '../universe/StarCatalog.js';
+import { cameraObserverFrame } from '../physics/ObserverFrame.js';
+import { DISK_MODELS, diskBandCompatibility, novikovThorneProfile } from '../physics/AccretionModels.js';
 
 export const MAX_BODIES = 20;
 
@@ -47,6 +49,8 @@ export class RayTracingSystem {
 
     this._tmp = new Vec3();
     this.lastBodies = [];
+    this._ntKey = '';
+    this._ntProfile = null;
   }
 
   resize(w, h) { this.target.resize(w, h); }
@@ -80,6 +84,7 @@ export class RayTracingSystem {
       .v2('uTileOffset', tile ? tile.x : 0, tile ? tile.y : 0)
       .f('uTime', time.wall)
       .f('uFrame', time.frame % 4096)
+      .int('uTemporalJitter', settings.profile === 'realistic' || tile ? 0 : 1)
       .f('uAspect', W / H)
       .f('uTanHalfFov', camera.tanHalfFov);
 
@@ -87,9 +92,12 @@ export class RayTracingSystem {
     p.vec3('uCamRight', b.right).vec3('uCamUp', b.up).vec3('uCamFwd', b.forward);
 
     // ---- observador ----
-    const beta = camera.beta;
+    const observer = cameraObserverFrame(camera, bh);
+    const beta = observer.beta;
+    const zamoToWorld = mat3FromBasis(observer.basis.er, observer.basis.eh, observer.basis.ep);
     const strength = settings.get('relativity.strength');
-    p.v3('uBeta', beta.x * strength, beta.y * strength, beta.z * strength)
+    p.v3('uBetaZamo', beta[0] * strength, beta[1] * strength, beta[2] * strength)
+      .mat3('uZamoToWorld', zamoToWorld)
       .int('uAberrationOn', settings.get('relativity.aberration') ? 1 : 0)
       .int('uCamDopplerOn', settings.get('relativity.doppler') ? 1 : 0);
 
@@ -138,16 +146,26 @@ export class RayTracingSystem {
       // ---- disco ----
       const diskOn = settings.get('disk.enabled') && bh.diskEnabled;
       const rin = bh.rDiskIn;
+      const model = settings.get('disk.model') ?? bh.diskModel ?? 'nt';
+      const band = settings.get('disk.band');
+      const compat = diskBandCompatibility(model, band, settings.get('disk.instrument'));
+      const effectiveBand = compat.compatible ? band : 'bolometric';
+      const nt = this._getNtProfile(bh, rin);
       // normalizacao do perfil radial: max de f(x) = x^3 (1 - sqrt(x)) em r = (49/36) rin
       const xm = 36 / 49;
       const fmax = xm * xm * xm * (1 - Math.sqrt(xm));
       p.int('uDiskOn', diskOn ? 1 : 0)
+        .int('uDiskModel', DISK_MODELS[model]?.code ?? DISK_MODELS.nt.code)
+        .int('uDiskBand', { bolometric: 0, radio: 1, optical: 2, xray: 3, eht230: 4 }[effectiveBand] ?? 0)
         .f('uDiskIn', rin)
         .f('uDiskOut', bh.rDiskOut)
         .f('uDiskH', bh.diskThickness)
         .f('uDiskDensity', bh.diskDensity)
         .f('uDiskTpeak', Math.max(bh.diskPeakT, 1))
         .f('uDiskFnorm', 1 / Math.max(fmax, 1e-9))
+        .fa('uNtFlux[0]', nt.normalized)
+        .f('uNtLogMin', nt.logMin)
+        .f('uNtLogMax', nt.logMax)
         .f('uDiskTurb', bh.turbulence)
         .f('uDiskEmisSlope', bh.emisSlope)
         .f('uDiskTime', this._diskPhase(bh, s))
@@ -227,6 +245,15 @@ export class RayTracingSystem {
     const tGeo = (s.universe.time * C.c) / bh.rg;
     // limita a fase para nao perder precisao em float32 apos horas de simulacao
     return tGeo % 1e6;
+  }
+
+  _getNtProfile(bh, rin) {
+    const key = `${bh.spin.toFixed(6)}:${bh.prograde ? 1 : 0}:${rin.toFixed(6)}:${bh.rDiskOut.toFixed(4)}`;
+    if (key !== this._ntKey) {
+      this._ntKey = key;
+      this._ntProfile = novikovThorneProfile(bh.spin, bh.prograde, rin, bh.rDiskOut, 64);
+    }
+    return this._ntProfile;
   }
 
   get texture() { return this.target.texture; }

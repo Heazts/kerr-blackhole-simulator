@@ -22,6 +22,9 @@ export const SCHEMA = {
 
   // ---------- disco ----------
   'disk.enabled':      { def: true, label: 'Disco de acrecao', fid: 'approx' },
+  'disk.model':        { def: 'nt', options: ['thin', 'nt', 'riaf', 'cinematic'], label: 'Modelo de acrecao', fid: 'approx' },
+  'disk.band':         { def: 'bolometric', options: ['bolometric', 'radio', 'optical', 'xray', 'eht230'], label: 'Banda de observacao', fid: 'approx' },
+  'disk.instrument':   { def: 'none', options: ['none', 'eht2017'], label: 'Resposta instrumental', fid: 'approx' },
   'disk.inner':        { def: 0, min: 0, max: 20, step: 0.1, label: 'Raio interno (0 = ISCO)', unit: 'r_g', fid: 'exact' },
   'disk.outer':        { def: 24, min: 4, max: 120, step: 0.5, label: 'Raio externo', unit: 'r_g', fid: 'approx' },
   'disk.thickness':    { def: 0.06, min: 0.005, max: 0.5, step: 0.005, label: 'Espessura H/R', fid: 'approx' },
@@ -38,12 +41,12 @@ export const SCHEMA = {
   'jets.length':       { def: 400, min: 50, max: 3000, step: 10, label: 'Alcance', unit: 'r_g', fid: 'visual' },
 
   // ---------- relatividade ----------
-  'relativity.lensing':    { def: true, label: 'Lente gravitacional (geodesicas)', fid: 'exact' },
-  'relativity.aberration': { def: true, label: 'Aberracao relativistica', fid: 'exact' },
-  'relativity.doppler':    { def: true, label: 'Doppler relativistico', fid: 'exact' },
-  'relativity.beaming':    { def: true, label: 'Relativistic beaming', fid: 'exact' },
-  'relativity.redshift':   { def: true, label: 'Redshift gravitacional', fid: 'exact' },
-  'relativity.strength':   { def: 1.0, min: 0, max: 1, step: 0.05, label: 'Intensidade dos efeitos', fid: 'visual' },
+  'relativity.lensing':    { def: true, label: 'Lente gravitacional (Kerr RK4)', fid: 'exact' },
+  'relativity.aberration': { def: true, label: 'Aberracao do observador (referencial aprox.)', fid: 'approx' },
+  'relativity.doppler':    { def: true, label: 'Doppler do observador (referencial aprox.)', fid: 'approx' },
+  'relativity.beaming':    { def: true, label: 'Beaming do observador (referencial aprox.)', fid: 'approx' },
+  'relativity.redshift':   { def: true, label: 'Redshift no traçado Kerr', fid: 'approx' },
+  'relativity.strength':   { def: 1.0, min: 0, max: 1, step: 0.05, label: 'Escala do movimento do observador', fid: 'visual' },
   'relativity.timeDilation': { def: true, label: 'Dilatacao temporal', fid: 'exact' },
 
   // ---------- fisica ----------
@@ -51,8 +54,19 @@ export const SCHEMA = {
   'physics.limitToC':    { def: true, label: 'Limitar velocidade a c', fid: 'exact' },
   'physics.tidalWarn':   { def: true, label: 'Alertas de mare', fid: 'exact' },
 
+  // ---------- eventos transitorios ----------
+  'events.mode':          { def: 'none', options: ['none', 'tde', 'binary'], label: 'Simulacao transitoria', fid: 'approx' },
+  'events.starMassSun':   { def: 1, min: 0.08, max: 100, log: true, label: 'Massa da estrela', unit: 'M☉', fid: 'approx' },
+  'events.starRadiusSun': { def: 1, min: 0.1, max: 1000, log: true, label: 'Raio da estrela', unit: 'R☉', fid: 'approx' },
+  'events.tdeBeta':       { def: 1, min: 0.2, max: 8, step: 0.05, label: 'Penetracao beta = r_t/r_p', fid: 'approx' },
+  'events.binaryM1Sun':   { def: 36, min: 1, max: 1e5, log: true, label: 'Massa primaria', unit: 'M☉', fid: 'approx' },
+  'events.binaryM2Sun':   { def: 29, min: 1, max: 1e5, log: true, label: 'Massa secundaria', unit: 'M☉', fid: 'approx' },
+  'events.gwFrequency':   { def: 30, min: 1e-4, max: 2000, log: true, label: 'Frequencia GW', unit: 'Hz', fid: 'approx' },
+  'events.distanceMpc':   { def: 410, min: 0.001, max: 1e5, log: true, label: 'Distancia de luminosidade', unit: 'Mpc', fid: 'approx' },
+  'events.finalSpin':     { def: 0.68, min: 0, max: 0.999, step: 0.001, label: 'Spin final (ringdown)', fid: 'approx' },
+
   // ---------- render ----------
-  'render.quality':      { def: 'qhd', options: ['hd','qhd','uhd','uhd8k','ultra','cinematic'],
+  'render.quality':      { def: 'medium', options: ['low','medium','high','ultra','cinematic'],
                            label: 'Preset de qualidade', fid: 'exact' },
   'render.resolutionScale': { def: 1.0, min: 0.3, max: 1.5, step: 0.05, label: 'Escala de resolucao', fid: 'visual' },
   'render.maxSteps':     { def: 260, min: 60, max: 1400, step: 10, label: 'Passos de integracao', fid: 'exact' },
@@ -70,7 +84,7 @@ export const SCHEMA = {
   'render.vignette':     { def: 0.15, min: 0, max: 1, step: 0.02, label: 'Vinheta', fid: 'visual' },
   'render.motionBlur':   { def: 0.0, min: 0, max: 1, step: 0.05, label: 'Motion blur', fid: 'visual' },
   'render.colorMode':    { def: 0, options: [0, 1], label: 'Cor do disco', fid: 'visual' },
-  'render.markers':      { def: false, label: 'Marcadores (fotons/ISCO/ergosfera)', fid: 'visual' },
+  'render.markers':      { def: false, label: 'Guias de raio minimo (educacional)', fid: 'visual' },
   'render.skyBoost':     { def: 1.0, min: 0.1, max: 6, step: 0.05, label: 'Brilho do ceu', fid: 'visual' },
   'render.starDensity':  { def: 1.0, min: 0.2, max: 4, step: 0.05, label: 'Densidade de estrelas', fid: 'visual' },
   'render.diskBrightness': { def: 1.0, min: 0.05, max: 8, step: 0.05, label: 'Brilho do disco', fid: 'visual' },
@@ -125,16 +139,21 @@ export class SettingsManager {
 
   set(k, v, silent = false) {
     const s = SCHEMA[k];
-    if (!s) { console.warn('config desconhecida:', k); return; }
+    if (!s) { console.warn('config desconhecida:', k); return false; }
     if (typeof s.def === 'number') {
       v = Number(v);
+      if (!Number.isFinite(v)) return false;
       if (s.min !== undefined) v = Math.max(s.min, v);
       if (s.max !== undefined) v = Math.min(s.max, v);
     }
-    if (typeof s.def === 'boolean') v = !!v;
-    if (this.values[k] === v) return;
+    if (typeof s.def === 'boolean') {
+      if (typeof v !== 'boolean') return false;
+    }
+    if (s.options && !s.options.includes(v)) return false;
+    if (this.values[k] === v) return true;
     this.values[k] = v;
     if (!silent) bus.emit('settings:changed', k, v);
+    return true;
   }
 
   /** Aplica um conjunto de configuracoes (perfil) de uma vez */
@@ -149,12 +168,29 @@ export class SettingsManager {
 
   toJSON() { return { version: 1, profile: this.profile, values: { ...this.values } }; }
 
-  fromJSON(o) {
-    if (!o?.values) return false;
+  fromJSON(o, { strict = false } = {}) {
+    if (!o || o.version !== 1 || !o.values || typeof o.values !== 'object'
+        || Array.isArray(o.values)) return false;
+    const previousValues = this.values;
+    const previousProfile = this.profile;
+    this.values = { ...previousValues };
+    const rejected = [];
     for (const [k, v] of Object.entries(o.values)) {
-      if (k in SCHEMA) this.values[k] = v;
+      const migrated = k === 'render.quality'
+        ? ({ hd: 'low', qhd: 'medium', uhd: 'high', uhd8k: 'high' }[v] ?? v)
+        : v;
+      if (!(k in SCHEMA) || !this.set(k, migrated, true)) rejected.push(k);
     }
-    this.profile = o.profile ?? this.profile;
+    if (o.profile === 'realistic' || o.profile === 'cinematic') this.profile = o.profile;
+    this.lastImportReport = {
+      accepted: Object.keys(this.values).filter((k) => this.values[k] !== previousValues[k]),
+      rejected,
+    };
+    if (strict && rejected.length) {
+      this.values = previousValues;
+      this.profile = previousProfile;
+      return false;
+    }
     bus.emit('settings:changed', '*', null);
     return true;
   }
@@ -172,6 +208,7 @@ export class SettingsManager {
   }
   resetDefaults() {
     for (const [k, s] of Object.entries(SCHEMA)) this.values[k] = s.def;
+    this.profile = 'realistic';
     bus.emit('settings:changed', '*', null);
   }
 }

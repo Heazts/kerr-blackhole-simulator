@@ -2,7 +2,7 @@
  * Servidor estatico minimo (sem dependencias).
  * ES modules exigem HTTP: abrir index.html por file:// nao funciona.
  *
- *   npm start          -> http://localhost:8080
+ *   npm start          -> http://127.0.0.1:8080
  *   node tools/serve.mjs 3000
  */
 
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || process.env.PORT || 8080);
+const HOST = '127.0.0.1';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,11 +29,17 @@ const MIME = {
 };
 
 const server = http.createServer((req, res) => {
-  let urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let urlPath;
+  try { urlPath = decodeURIComponent((req.url || '/').split('?')[0]); }
+  catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('400 — URL invalida');
+    return;
+  }
   if (urlPath === '/') urlPath = '/index.html';
 
-  const filePath = path.join(ROOT, path.normalize(urlPath).replace(/^(\.\.[/\\])+/, ''));
-  if (!filePath.startsWith(ROOT)) {
+  const filePath = path.resolve(ROOT, `.${urlPath.replaceAll('\\', '/')}`);
+  const relative = path.relative(ROOT, filePath);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
     res.writeHead(403).end('403');
     return;
   }
@@ -46,13 +53,16 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       'Content-Type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     });
     res.end(data);
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   console.log(`\n  KERR — simulador de buraco negro`);
   console.log(`  servindo ${ROOT}`);
-  console.log(`  \x1b[36mhttp://localhost:${PORT}\x1b[0m\n`);
+  console.log(`  \x1b[36mhttp://${HOST}:${PORT}\x1b[0m\n`);
 });

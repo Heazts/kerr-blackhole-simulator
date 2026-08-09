@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { cleanupBrowserSession, launchWebGLFirefox, serveWorkspaceFile } from './webglHarness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'tools', 'out');
@@ -402,12 +403,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE);
     return;
   }
-  const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
-  fs.readFile(f, (err, data) => {
-    if (err) { res.writeHead(404).end('404'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
-    res.end(data);
-  });
+  serveWorkspaceFile(req, res, ROOT, MIME);
 });
 
 let child = null, done = false, profileDir = null;
@@ -438,9 +434,8 @@ function finish(rep) {
 }
 
 function cleanup() {
-  try { child?.kill(); } catch {}
+  cleanupBrowserSession({ child, profileDir });
   try { server.close(); } catch {}
-  try { if (profileDir) fs.rmSync(profileDir, { recursive: true, force: true }); } catch {}
 }
 
 const FIREFOX = [
@@ -448,18 +443,12 @@ const FIREFOX = [
   'C:/Program Files (x86)/Mozilla Firefox/firefox.exe',
 ].find((p) => fs.existsSync(p));
 
-server.listen(PORT, () => {
+server.listen(PORT, '127.0.0.1', () => {
   if (!FIREFOX) { console.error('Firefox nao encontrado.'); process.exit(2); }
-  profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rendercheck-'));
-  fs.writeFileSync(path.join(profileDir, 'user.js'), [
-    'user_pref("webgl.force-enabled", true);',
-    'user_pref("webgl.disable-fail-if-major-performance-caveat", true);',
-    'user_pref("browser.shell.checkDefaultBrowser", false);',
-    'user_pref("toolkit.telemetry.enabled", false);',
-    'user_pref("privacy.resistFingerprinting", false);',
-  ].join('\n'));
-  child = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profileDir,
-    `http://localhost:${PORT}/__rendercheck`], { stdio: 'ignore' });
+  const session = launchWebGLFirefox({ prefix: 'rendercheck',
+    url: `http://127.0.0.1:${PORT}/__rendercheck`,
+    prefs: ['user_pref("privacy.resistFingerprinting", false);'] });
+  child = session.child; profileDir = session.profileDir;
   setTimeout(() => {
     if (!done) { console.error('\n\x1b[31m  tempo esgotado\x1b[0m'); cleanup(); process.exit(2); }
   }, 180000);

@@ -1,8 +1,8 @@
 # KERR — simulador relativístico de buraco negro
 
 Simulador 3D de buraco negro de **Kerr** com ray tracing de geodésicas nulas em
-tempo real, lente gravitacional verdadeira, disco de acreção relativístico,
-escala astronômica real e exploração livre.
+tempo real, lente gravitacional, observador ZAMO explícito, quatro modelos de
+acreção e módulos educacionais de TDE e ondas gravitacionais.
 
 Sem dependências externas: **WebGL2 puro + ES modules**. Nenhum `node_modules`,
 nenhum framework, nenhum arquivo de textura ou áudio.
@@ -33,7 +33,7 @@ são as mesmas estrelas aparecendo várias vezes.</td>
 <td>Vista ao longo do eixo de rotação: o disco aparece inteiro e o anel de
 fótons fica bem definido.</td>
 <td>Modo educacional: falsa cor revelando a estrutura de temperatura, mais
-marcadores da esfera de fótons, ISCO e ergosfera.</td>
+guias educacionais de raio mínimo para órbita de fóton, ISCO e ergosfera.</td>
 </tr>
 </table>
 
@@ -41,14 +41,14 @@ marcadores da esfera de fótons, ISCO e ergosfera.</td>
 que o botão CAPTURAR usa (`node tools/showcase.mjs`). Não há retoque.*
 
 ```bash
-npm start                # http://localhost:8080
+npm start                # http://127.0.0.1:8080
 npm run verify           # roda as cinco camadas de verificação abaixo
 ```
 
 | Comando | O que faz |
 |---|---|
 | `npm run check` | sintaxe dos módulos + balanceamento dos blocos GLSL |
-| `npm test` | 115 comparações de física contra resultados analíticos |
+| `npm test` | 156 verificações de física, invariantes e robustez |
 | `npm run check:glsl` | compila todos os shaders num driver WebGL2 real |
 | `npm run check:render` | **mede a imagem renderizada** contra a teoria |
 | `npm run check:app` | sobe o `index.html` inteiro e exercita a interface |
@@ -57,15 +57,25 @@ As três últimas abrem um Firefox headless. Imagens ficam em `tools/out/`.
 
 > ES modules exigem HTTP. Abrir `index.html` por `file://` **não funciona**.
 
+Documentação técnica: [auditoria](AUDIT.md) · [arquitetura](ARCHITECTURE.md) ·
+[física](PHYSICS.md) · [render](RENDERING.md) · [performance](PERFORMANCE.md) ·
+[exportação](EXPORT.md) · [simulações](SIMULATIONS.md) ·
+[validação desta intervenção](VALIDATION.md) · [contribuição](CONTRIBUTING.md).
+
 ---
 
-## O que é exato, o que é aproximado, o que é enfeite
+## O que é fundamentado, aproximado ou visual
 
 Este é o compromisso central do projeto. Cada controle da interface exibe seu
-rótulo (`EXATO` / `APROX` / `VISUAL`), e o rodapé mostra permanentemente o
+rótulo (`FUND.` / `APROX` / `VISUAL`), e o rodapé mostra permanentemente o
 regime de fidelidade em uso.
 
-### EXATO — solução fechada ou integração numérica das equações corretas
+`FUND.` não significa erro numérico zero nem valida a cadeia completa. A auditoria
+classifica cada fenômeno de **A a E** e documenta referencial e domínio de validade
+em [AUDIT.md](AUDIT.md). Em particular, o traçado de luz Kerr e a transformação
+ZAMO são categoria B; materiais, transferência e transientes variam de B a E.
+
+### FUND. — equação física correta, com domínio e erro documentados
 
 | O quê | Onde | Verificação |
 |---|---|---|
@@ -79,7 +89,7 @@ regime de fidelidade em uso.
 | Redshift `g` de matéria em órbita circular | `redshiftFactor` | inclui gravitacional + Doppler + arraste, num número só |
 | Beaming relativístico | `I ∝ g³ dλ` | derivação abaixo |
 | Blueshift gravitacional do céu | `1/E` por raio | exato: E é constante de movimento |
-| Aberração e Doppler do observador | `RelativitySystem` | fórmulas de relatividade restrita |
+| Aberração e Doppler isolados | `RelativitySystem` | fórmulas de relatividade restrita; acoplamento ao referencial ZAMO é aproximado |
 | Dilatação temporal (estática, ZAMO, orbital) | `BlackHole` | `√(1-r_s/r)`, lapso ZAMO, `√(1-3M/r)` na ISCO |
 | Maré radial em Schwarzschild | `tidalStretch` | `2GMΔr/r³`, autovalor exato do tensor de maré |
 | Limite `\|v\| < c` sob empuxo arbitrário | `properAccelToCoordAccel` | testado com 2×10⁸ s de aceleração contínua |
@@ -102,15 +112,18 @@ regime de fidelidade em uso.
   3000 r_g o simulador troca para a geodésica exata de Kerr.
 - **Deflexão `4M/b`** para raios que nunca entram na esfera de integração
   (erro < 0,2% para b > 100 r_g).
-- **Alinhamento angular da tríade ZAMO** no mergulho pseudo-cartesiano: erro
-  `O(r_g/r)` na orientação dos eixos. As magnitudes físicas continuam exatas.
+- **Empuxo no observador/ZAMO**: a transformação coordenada ↔ tétrade inclui
+  lapse e frame dragging [B], mas o impulso próprio ainda usa separação de
+  operadores e não modela propelente ou resposta estrutural [C].
 - **Acoplamento do empuxo à geodésica**: separação de operadores de 1ª ordem
   (queda livre exata + impulso próprio no referencial ZAMO).
 - **Órbitas hierárquicas** (cônicas ospitaladas): perturbações mútuas entre
   planetas são ignoradas.
 - **Morfologia da Via Láctea**: disco exponencial + bojo + barra analíticos.
   A *orientação* do plano galáctico e as posições de catálogo são exatas.
-- **Opacidade cinza** no disco (um único coeficiente de absorção).
+- **Transferência paramétrica**: emissividade e opacidade são separadas e cada
+  célula resolve `I=S(1-exp(-τ))`, mas não há coeficientes vindos de GRMHD nem
+  calibração radiométrica absoluta.
 - **Deslocamento espectral do céu de fundo**: tratado como corpo negro de
   6000 K para calcular a mudança de cor.
 
@@ -268,8 +281,13 @@ olhando para frente).
 ## Exportação em alta resolução
 
 Aba **Exportar**. PNG (sem perdas), JPEG, WebP e AVIF — os disponíveis são
-detectados no navegador; PNG existe sempre. Resoluções até 8K mais tamanhos
+detectados no navegador; PNG existe sempre. Presets 1080p, 2K, 4K, 5K e 8K,
+mais tamanhos
 livres, com supersampling de 1× a 3×.
+
+Antes de alocar, o simulador calcula ladrilhos, raios e pico conservador de
+memória. Planos acima de 384 MiB estimados ou 16384 px por eixo são bloqueados;
+o ladrilhamento protege a GPU, mas não elimina o custo do canvas final.
 
 **Como 8K cabe numa GPU comum.** Um alvo RGBA16F de 7680×4320 com 2× de
 supersampling pediria ~1 GB e estouraria o limite de textura de muitas placas.
@@ -308,11 +326,12 @@ contém.
 
 ### Presets de qualidade
 
-HD · 2K · 4K · 8K · Ultra · Cinematic. Controlam **apenas custo e fidelidade
+LOW · MEDIUM · HIGH · ULTRA · CINEMATIC. Controlam **apenas custo e fidelidade
 numérica** — resolução interna, orçamento de passos da geodésica, tamanho do
 passo, raio de integração e resolução da esfera celeste. Não tocam em bloom,
 contraste ou saturação: isso é trabalho dos perfis REALISTIC / CINEMATIC.
-Dois botões que fazem a mesma coisa pela metade seria pior que um.
+Cada preset declara piso científico e orçamento de GPU; saves antigos são
+migrados para os novos nomes.
 
 `renderHeight` é um **teto**, não um alvo: numa janela de 720 linhas, "4K"
 renderiza em 720. Passar disso seria supersampling em tempo real, que custa o
@@ -323,8 +342,9 @@ exportação, que é onde faz sentido.
 
 Ícônico, regra dos terços, polar, rasante, perfil exato e panorâmico (tecla
 `F4` cicla). Todos posicionam o observador em unidades de r_g, então funcionam
-igual para 10 M☉ e para 10⁹ M☉. A câmera é sempre colocada em órbita circular
-real ou em repouso — nada de flutuar onde a física não permite.
+igual para 10 M☉ e para 10⁹ M☉. Esses enquadramentos são câmeras ancoradas para
+composição; não representam, por si só, uma órbita geodésica ou o empuxo
+necessário para pairar.
 
 ## Controles
 
@@ -356,7 +376,8 @@ WebAudio; não há arquivos de áudio.
 
 ## Verificação
 
-`npm test` roda 115 comparações contra resultados analíticos publicados.
+`npm test` roda 156 verificações contra resultados analíticos, invariantes e
+casos de robustez de estado/tempo/exportação.
 
 `node tools/rendercheck.mjs` vai além: abre o simulador num navegador headless,
 renderiza e **mede a imagem**. Resultados atuais:
@@ -401,14 +422,15 @@ integrada de ~2012, headless — a GPU mais fraca que se pode esperar):
 | Configuração | Resolução | ms/quadro |
 |---|---|---|
 | Padrão | 960×540 | ~583 |
-| Piso adaptativo (0,25 · 70 passos) | 320×180 | ~44 (23 fps) |
+| Piso cinematográfico (0,25 · 70 passos) | 320×180 | ~44 (23 fps) |
 
 **Numa GPU moderna isso é uma a duas ordens de grandeza mais rápido.** Nessa
 máquina antiga, o `PerformanceManager` degrada sozinho — e com resposta
 proporcional, não em degraus fixos, para não deixar a tela travada por um
 minuto antes de reagir. A ordem de degradação vai do menos ao mais nocivo
-cientificamente: resolução → número de passos → tamanho do passo (este último
-é reportado no painel, porque afeta a precisão da geodésica).
+cientificamente: resolução → número de passos → tamanho do passo. No perfil
+realista existe piso de 180 passos e o tamanho de passo configurado não é
+degradado; o painel mostra orçamento efetivo e configurado.
 
 Otimizações que valeram a pena, em ordem de impacto: reduzir de 14 para 3 as
 divisões por avaliação do lado direito; não reconstruir a tríade ZAMO a cada
@@ -422,23 +444,15 @@ a borda retrógrada da sombra de Kerr em 40% — sem que a imagem denuncie nada.
 
 ---
 
-## Não implementado (declarado de propósito)
+## Limites declarados de propósito
 
-Estes itens foram pedidos e **não estão prontos**. Ficam listados aqui em vez
-de ficarem meio-feitos escondidos no código:
-
-- **Disrupção de maré e espaguetificação visual.** Os números existem e estão
-  corretos no painel (raio de maré, gradiente sobre 1 m e sobre um corpo
-  humano, raio de espaguetificação comparado ao horizonte). O que falta é a
-  *representação*: estrela deformada em elipsoide, ruptura e fluxo de detritos
-  com a queda de volta em `t^-5/3`. Exige corpos deformáveis no shader e um
-  conjunto de detritos com órbitas próprias.
-- **Colisão e fusão de buracos negros, e ondas gravitacionais.** A métrica de
-  Kerr é solução exata para **um** buraco negro; dois exigem relatividade
-  numérica. Daria para fazer com espiral pós-newtoniana de 2,5PN (que é
-  analítica e exata nesse regime) mais superposição aproximada dos campos —
-  mas superpor dois campos de Kerr **não é** solução das equações de Einstein,
-  e isso precisaria ficar muito claro na interface.
+- **TDE.** As escalas, captura direta e fallback estão implementados [C]; a
+  nuvem de 96 partículas é balística e educacional [D], sem hidrodinâmica,
+  autogravidade, lente ou circularização.
+- **Ondas gravitacionais.** Inspiral circular de quadrupolo e ringdown Kerr
+  estão implementados. O intervalo de merger permanece bloqueado sem um
+  catálogo externo de relatividade numérica com procedência; duas métricas
+  Kerr nunca são superpostas como se fossem uma solução.
 - **WebGPU.** O projeto está em WebGL2 e vai continuar. WebGPU daria acesso a
   compute shaders, mas o gargalo aqui é aritmética de ponto flutuante bruta na
   integração das geodésicas — não sincronização nem overhead de API. O ganho
@@ -453,11 +467,11 @@ de ficarem meio-feitos escondidos no código:
   duvidosa (instabilidade de inflação de massa) e enganosa de mostrar.
 - Corpos locais são esferas analíticas — sem terreno com relevo real,
   sem pouso.
-- O disco é opticamente fino com opacidade cinza; não há transferência
-  radiativa espectral.
+- A transferência radiativa é paramétrica; bandas radio/X/EHT são falsas cores
+  declaradas e não constituem radiometria absoluta.
 - Um punhado de raios rasantes ao eixo de rotação esgota o orçamento de
   passos e cai numa amostragem aproximada do céu.
-- Sem ondas gravitacionais, sem evolução do spin, sem processo de Penrose.
+- Sem evolução do spin, processo de Penrose, GRMHD ou síntese interferométrica.
 
 ## Contribuindo
 
@@ -466,7 +480,8 @@ O código é comentado em português e explica o *porquê* das decisões, não o
 depois: os testes comparam com resultados analíticos publicados e já pegaram
 vários bugs que a imagem não denunciava.
 
-Se adicionar algo, classifique-o: `EXATO`, `APROX` ou `VISUAL`. Um efeito
+Se adicionar algo, classifique-o por nota A–E e, na interface, `FUND.`, `APROX`
+ou `VISUAL`, sempre registrando referencial, domínio e erro. Um efeito
 bonito vendido como resultado científico é o único tipo de contribuição que
 não cabe aqui.
 

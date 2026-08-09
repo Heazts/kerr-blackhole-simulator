@@ -2,13 +2,13 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kerr — Simulador de Buraco Negro</title>
 <link rel="stylesheet" href="styles/main.css">
 </head>
 <body>
 
-<canvas id="gl" aria-label="Visualizacao do buraco negro"></canvas>
+<canvas id="gl" role="img" aria-label="Visualizacao interativa do buraco negro" aria-describedby="fidelity-text"></canvas>
 
 <!-- ====================== BOOT ====================== -->
 <div id="boot">
@@ -16,7 +16,7 @@
     <h1>KERR</h1>
     <p class="sub">Simulador relativistico de buraco negro</p>
     <div class="bar"><div id="boot-bar"></div></div>
-    <p id="boot-msg">iniciando…</p>
+    <p id="boot-msg" role="status" aria-live="polite">iniciando…</p>
     <p id="boot-err"></p>
   </div>
 </div>
@@ -25,13 +25,13 @@
 <div id="ui" class="hidden-none">
 
   <!-- retícula -->
-  <div id="reticle"><span></span><span></span><span></span><span></span></div>
+  <div id="reticle" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
 
   <!-- painel científico -->
   <section id="hud" class="panel">
     <header>
       <h2>PAINEL CIENTIFICO</h2>
-      <button class="collapse" data-target="hud-body" title="Recolher">–</button>
+      <button class="collapse" data-target="hud-body" title="Recolher" aria-controls="hud-body" aria-expanded="true">–</button>
     </header>
     <div id="hud-body" class="panel-body">
 
@@ -42,9 +42,9 @@
         <div class="kv"><span>Spin a*</span><b id="k-spin">—</b></div>
         <div class="kv"><span>r<sub>s</sub> (Schwarzschild)</span><b id="k-rs">—</b></div>
         <div class="kv"><span>r<sub>+</sub> (horizonte)</span><b id="k-rplus">—</b></div>
-        <div class="kv"><span>Esfera de fotons</span><b id="k-rph">—</b></div>
+        <div class="kv"><span>Orbita de foton progr. (eq.)</span><b id="k-rph">—</b></div>
         <div class="kv"><span>ISCO</span><b id="k-isco">—</b></div>
-        <div class="kv"><span>Raio da sombra</span><b id="k-shadow">—</b></div>
+        <div class="kv"><span>Sombra ref. (edge-on)</span><b id="k-shadow">—</b></div>
         <div class="kv"><span>Ergosfera (eq.)</span><b id="k-ergo">—</b></div>
         <div class="kv"><span>&Omega;<sub>H</sub> (horizonte)</span><b id="k-omegaH">—</b></div>
         <div class="kv"><span>T<sub>Hawking</sub></span><b id="k-thawk">—</b></div>
@@ -96,7 +96,16 @@
         <div class="kv"><span>Corpo mais proximo</span><b id="k-near">—</b></div>
         <div class="kv"><span>Distancia</span><b id="k-neard">—</b></div>
         <div class="kv"><span>Escala de tempo</span><b id="k-tscale">—</b></div>
-        <div class="kv"><span>FPS / passos</span><b id="k-fps">—</b></div>
+        <div class="kv"><span>FPS · passos · escala</span><b id="k-fps">—</b></div>
+      </div>
+
+      <div class="group" data-group="events">
+        <h3>Evento transitorio</h3>
+        <div class="kv"><span>Modelo</span><b id="k-event">Desligado</b></div>
+        <div class="kv"><span>Grandeza principal</span><b id="k-event-main">—</b></div>
+        <div class="kv"><span>Grandeza secundaria</span><b id="k-event-secondary">—</b></div>
+        <div class="kv"><span>Validade</span><b id="k-event-validity">—</b></div>
+        <div class="kv"><span>Merger NR</span><b id="k-event-nr">—</b></div>
       </div>
 
     </div>
@@ -121,7 +130,7 @@
   </section>
 
   <!-- alertas -->
-  <div id="alerts"></div>
+  <div id="alerts" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
   <!-- barra inferior -->
   <div id="bottom">
@@ -137,20 +146,21 @@
   <section id="ctrl" class="panel right">
     <header>
       <h2>CONTROLE</h2>
-      <button class="collapse" data-target="ctrl-body" title="Recolher">–</button>
+      <button class="collapse" data-target="ctrl-body" title="Recolher" aria-controls="ctrl-body" aria-expanded="true">–</button>
     </header>
     <div id="ctrl-body" class="panel-body">
-      <nav class="tabs">
-        <button class="tab active" data-tab="t-presets">Presets</button>
-        <button class="tab" data-tab="t-bh">Buraco negro</button>
-        <button class="tab" data-tab="t-disk">Disco</button>
-        <button class="tab" data-tab="t-render">Render</button>
-        <button class="tab" data-tab="t-phys">Fisica</button>
-        <button class="tab" data-tab="t-univ">Universo</button>
-        <button class="tab" data-tab="t-export">Exportar</button>
+      <nav class="tabs" role="tablist" aria-label="Areas de configuracao">
+        <button id="tab-presets" class="tab active" role="tab" aria-selected="true" aria-controls="t-presets" data-tab="t-presets">Presets</button>
+        <button id="tab-bh" class="tab" role="tab" aria-selected="false" aria-controls="t-bh" data-tab="t-bh" tabindex="-1">Buraco negro</button>
+        <button id="tab-disk" class="tab" role="tab" aria-selected="false" aria-controls="t-disk" data-tab="t-disk" tabindex="-1">Disco</button>
+        <button id="tab-render" class="tab" role="tab" aria-selected="false" aria-controls="t-render" data-tab="t-render" tabindex="-1">Render</button>
+        <button id="tab-phys" class="tab" role="tab" aria-selected="false" aria-controls="t-phys" data-tab="t-phys" tabindex="-1">Fisica</button>
+        <button id="tab-univ" class="tab" role="tab" aria-selected="false" aria-controls="t-univ" data-tab="t-univ" tabindex="-1">Universo</button>
+        <button id="tab-export" class="tab" role="tab" aria-selected="false" aria-controls="t-export" data-tab="t-export" tabindex="-1">Exportar</button>
+        <button id="tab-events" class="tab" role="tab" aria-selected="false" aria-controls="t-events" data-tab="t-events" tabindex="-1">Eventos</button>
       </nav>
 
-      <div class="tabpane active" id="t-presets">
+      <div class="tabpane active" id="t-presets" role="tabpanel" aria-labelledby="tab-presets">
         <div id="preset-list" class="preset-list"></div>
         <div class="row"><button id="btn-custom" class="wide">Buraco negro personalizado</button></div>
         <hr>
@@ -172,15 +182,17 @@
           <button id="btn-export">Exportar JSON</button>
           <button id="btn-reset">Restaurar padroes</button>
         </div>
+        <div class="row"><button id="btn-import" class="wide">Importar JSON validado</button></div>
       </div>
 
-      <div class="tabpane" id="t-bh"></div>
-      <div class="tabpane" id="t-disk"></div>
-      <div class="tabpane" id="t-render"></div>
-      <div class="tabpane" id="t-phys"></div>
-      <div class="tabpane" id="t-univ"></div>
+      <div class="tabpane" id="t-bh" role="tabpanel" aria-labelledby="tab-bh" hidden></div>
+      <div class="tabpane" id="t-disk" role="tabpanel" aria-labelledby="tab-disk" hidden></div>
+      <div class="tabpane" id="t-render" role="tabpanel" aria-labelledby="tab-render" hidden></div>
+      <div class="tabpane" id="t-phys" role="tabpanel" aria-labelledby="tab-phys" hidden></div>
+      <div class="tabpane" id="t-events" role="tabpanel" aria-labelledby="tab-events" hidden></div>
+      <div class="tabpane" id="t-univ" role="tabpanel" aria-labelledby="tab-univ" hidden></div>
 
-      <div class="tabpane" id="t-export">
+      <div class="tabpane" id="t-export" role="tabpanel" aria-labelledby="tab-export" hidden>
         <h4>Enquadramento</h4>
         <div id="cam-presets" class="preset-list"></div>
         <p class="note" id="cam-note">—</p>
@@ -199,7 +211,7 @@
         <div class="bar" id="capture-bar-wrap" style="display:none">
           <div id="capture-bar"></div>
         </div>
-        <p class="note" id="capture-status">
+        <p class="note" id="capture-status" role="status" aria-live="polite">
           A captura renderiza em ladrilhos na resolucao final, com supersampling
           e sem interface. Nome base: <b>BuracoNegro</b>. Sem metadados EXIF.
         </p>
@@ -211,7 +223,7 @@
   <section id="nav" class="panel right lower">
     <header>
       <h2>NAVEGACAO</h2>
-      <button class="collapse" data-target="nav-body" title="Recolher">–</button>
+      <button class="collapse" data-target="nav-body" title="Recolher" aria-controls="nav-body" aria-expanded="true">–</button>
     </header>
     <div id="nav-body" class="panel-body">
       <div id="nav-list" class="nav-list"></div>
@@ -231,16 +243,16 @@
 
   <!-- modo comparação -->
   <section id="compare" class="panel wide hidden">
-    <header><h2>MODO COMPARACAO</h2><button class="collapse" data-target="compare-body">–</button></header>
+    <header><h2>MODO COMPARACAO</h2><button class="collapse" data-target="compare-body" aria-controls="compare-body" aria-expanded="true">–</button></header>
     <div id="compare-body" class="panel-body">
       <div id="compare-table"></div>
-      <p class="note">Comparacao calculada analiticamente (Kerr exato) para observador a 30 r<sub>g</sub>.</p>
+      <p class="note">Raios orbitais Kerr equatoriais; sombra de referencia edge-on. Disco e mares usam aproximacoes separadas.</p>
     </div>
   </section>
 
   <!-- ajuda -->
   <section id="help" class="panel center hidden">
-    <header><h2>CONTROLES</h2><button class="collapse" data-target="help-body">–</button></header>
+    <header><h2>CONTROLES</h2><button class="collapse" data-target="help-body" aria-controls="help-body" aria-expanded="true">–</button></header>
     <div id="help-body" class="panel-body cols">
       <div>
         <h4>Voo</h4>
@@ -262,7 +274,7 @@
         <div class="kv"><span>P</span><b>Pausar</b></div>
         <div class="kv"><span>O</span><b>Orbita circular no raio atual</b></div>
         <div class="kv"><span>L</span><b>Trajetoria prevista</b></div>
-        <div class="kv"><span>M</span><b>Marcadores (fotons/ISCO/ergosfera)</b></div>
+        <div class="kv"><span>M</span><b>Guias educacionais de raio minimo</b></div>
         <div class="kv"><span>C</span><b>Modo comparacao</b></div>
         <div class="kv"><span>K</span><b>Relogios comparativos</b></div>
         <div class="kv"><span>U</span><b>Trocar unidades</b></div>
@@ -276,7 +288,7 @@
   </section>
 
   <!-- rótulo de honestidade científica -->
-  <div id="fidelity" class="fidelity">
+  <div id="fidelity" class="fidelity" role="status" aria-live="polite">
     <span class="dot"></span><span id="fidelity-text">—</span>
   </div>
 </div>

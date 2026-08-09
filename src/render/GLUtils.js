@@ -70,6 +70,7 @@ export class Program {
   v2(n, x, y) { const l = this.loc(n); if (l) this.gl.uniform2f(l, x, y); return this; }
   v3(n, x, y, z) { const l = this.loc(n); if (l) this.gl.uniform3f(l, x, y, z); return this; }
   vec3(n, v)  { const l = this.loc(n); if (l) this.gl.uniform3f(l, v.x, v.y, v.z); return this; }
+  fa(n, arr)  { const l = this.loc(n); if (l) this.gl.uniform1fv(l, arr); return this; }
   v4a(n, arr) { const l = this.loc(n); if (l) this.gl.uniform4fv(l, arr); return this; }
   mat3(n, m)  { const l = this.loc(n); if (l) this.gl.uniformMatrix3fv(l, false, m); return this; }
   tex(n, unit, texture) {

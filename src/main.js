@@ -151,7 +151,7 @@ class App {
         case 'Digit1': this.sim.setMode(SHIP_MODES.FREE); this.toast('MODO LIVRE — voo sem gravidade.'); break;
         case 'Digit2': this.sim.setMode(SHIP_MODES.SHIP); this.toast('MODO NAVE — inercia e gravidade completas.'); break;
         case 'Digit3': this.sim.setMode(SHIP_MODES.SCIENCE);
-          this.toast('MODO CIENTIFICO — camera em orbita, parametros liberados.'); break;
+          this.toast('MODO OBSERVADOR — camera ancorada; nao e uma orbita geodesica.'); break;
         case 'Comma': s.set('time.scale', s.get('time.scale') - 0.5); break;
         case 'Period': s.set('time.scale', s.get('time.scale') + 0.5); break;
         case 'F2': this.captureImage(); e.preventDefault(); break;
@@ -226,7 +226,7 @@ class App {
       cap.download(blob, name);
       const mb = (info.bytes / 1048576).toFixed(2);
       if (status) {
-        status.innerHTML = `<b>${name}</b> — ${info.width}×${info.height}, `
+        status.textContent = `${name} — ${info.width}×${info.height}, `
           + `${info.supersample}× supersampling, ${info.tiles} ladrilhos, `
           + `${mb} MB em ${info.seconds.toFixed(1)} s.`;
       }
@@ -263,18 +263,16 @@ class App {
   }
 
   /**
-   * A escala de resolucao vem do PRESET DE QUALIDADE, nao de um numero solto:
-   * "4K" tem que significar 2160 linhas internas tanto numa janela pequena
-   * quanto em tela cheia. O gerenciador adaptativo aplica seu fator por cima.
+   * O preset define um teto; o controle manual multiplica esse teto e o
+   * gerenciador adaptativo atua somente sobre o resultado efetivo.
    */
   _resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const base = scaleForQuality(this.sim.settings.get('render.quality'), h * dpr);
-    if (Math.abs(base - this.sim.settings.get('render.resolutionScale')) > 1e-3) {
-      this.sim.settings.set('render.resolutionScale', base, true);
-      this.sim.perf.syncFromSettings();
-    }
+    const presetScale = scaleForQuality(this.sim.settings.get('render.quality'), h * dpr);
+    const userScale = this.sim.settings.get('render.resolutionScale');
+    const base = clamp(presetScale * userScale, 0.2, 1.5);
+    this.sim.perf.setResolutionBase(base);
     this.renderer.resize(w, h, this.sim.perf.resolutionScale);
   }
 
@@ -327,6 +325,7 @@ class App {
       fo: this.sim.fo,
       universe: this.sim.universe,
       perf: this.sim.perf,
+      transients: this.sim.transients,
       time: this.sim.time,
       skyTexture: null,
     };
@@ -348,6 +347,7 @@ class App {
     this._readInput(this.sim.time.dtWall || 1 / 60);
     this.sim.update(now);
     this.renderer.render(this._state());
+    this.sim.renderTelemetry = this.renderer.telemetry.report;
 
     this.hud.update(this.sim.time.dtWall);
 
@@ -373,5 +373,7 @@ class App {
 }
 
 const app = new App();
-window.KERR = app;
+if (new URLSearchParams(window.location.search).has('debug')) {
+  Object.defineProperty(window, 'KERR', { value: app, configurable: false });
+}
 app.boot();
