@@ -159,11 +159,11 @@ function cleanup() {
 const FIREFOX = ['C:/Program Files/Mozilla Firefox/firefox.exe',
   'C:/Program Files (x86)/Mozilla Firefox/firefox.exe'].find((p) => fs.existsSync(p));
 
-server.listen(PORT, () => {
+server.listen(PORT, '127.0.0.1', () => {
   profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-'));
   fs.writeFileSync(path.join(profileDir, 'user.js'),
     'user_pref("webgl.force-enabled", true);\nuser_pref("webgl.disable-fail-if-major-performance-caveat", true);\n');
   child = spawn(FIREFOX, ['--headless', '--no-remote', '--profile', profileDir,
-    `http://localhost:${PORT}/`], { stdio: 'ignore' });
+    `http://127.0.0.1:${PORT}/`], { stdio: 'ignore' });
   setTimeout(() => { if (!done) { console.error('tempo esgotado'); cleanup(); process.exit(2); } }, 900000);
 });
