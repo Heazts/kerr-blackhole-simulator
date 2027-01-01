@@ -486,9 +486,8 @@ Chandrasekhar (1983), Shakura & Sunyaev (1973) e Novikov & Thorne (1973).
 Posições estelares do Bright Star Catalogue (J2000). Parâmetros de Sgr A* e
 M87* de EHT (2019, 2022) e GRAVITY (2019, 2020).
 
-Desenvolvido com auxílio de IA (Claude) como ferramenta de programação. Toda a
-física foi verificada contra resultados analíticos publicados — ver a suíte em
-`tests/` e `tools/`.
+Toda a física foi verificada contra resultados analíticos publicados — ver a
+suíte em `tests/` e `tools/`.
 
 ## Licença
 
