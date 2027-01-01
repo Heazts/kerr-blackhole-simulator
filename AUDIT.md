@@ -39,7 +39,6 @@ O principal risco não é uma física central totalmente falsa, mas a diferença
   - captura visual mostrou lente, disco, céu e HUD;
   - em aproximadamente 26 FPS, o HUD exibiu orçamento efetivo de cerca de 70 passos, embora o controle permanecesse em 260;
   - viewport 390×844: painel científico de 230 px e painel de controle de 250 px se sobrepuseram, encobrindo conteúdo.
-- Segurança automatizada do Codex Security: o processo oficial não chegou a criar a varredura porque o launcher encontrou erro de decodificação `cp1252` no caminho Unicode `Área de Trabalho`. Foi feita revisão estática manual; a limitação da ferramenta não é interpretada como aprovação de segurança.
 
 ## 3. Mapa do sistema e dependências
 

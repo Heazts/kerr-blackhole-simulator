@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { serveWorkspaceFile } from './webglHarness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS = path.join(ROOT, 'docs');
@@ -124,12 +125,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(PAGE);
     return;
   }
-  const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
-  fs.readFile(f, (err, data) => {
-    if (err) { res.writeHead(404).end('404'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
-    res.end(data);
-  });
+  serveWorkspaceFile(req, res, ROOT, MIME);
 });
 
 let child = null, done = false, profileDir = null;

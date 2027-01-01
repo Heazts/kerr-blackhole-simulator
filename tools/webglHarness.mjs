@@ -38,12 +38,16 @@ export function cleanupBrowserSession(session) {
 
 /** Resposta estatica com bloqueio de traversal compartilhada pelos harnesses. */
 export function serveWorkspaceFile(req, res, root, mime = {}) {
-  let rel;
-  try { rel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, ''); }
+  let urlPath;
+  try { urlPath = decodeURIComponent((req.url || '/').split('?')[0]); }
   catch { res.writeHead(400).end('400'); return; }
-  const file = path.resolve(root, rel);
-  const base = path.resolve(root) + path.sep;
-  if (file !== path.resolve(root) && !file.startsWith(base)) { res.writeHead(403).end('403'); return; }
+  const base = path.resolve(root);
+  const file = path.resolve(base, `.${urlPath.replaceAll('\\', '/')}`);
+  const relative = path.relative(base, file);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    res.writeHead(relative ? 403 : 404).end(relative ? '403' : '404');
+    return;
+  }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404).end('404'); return; }
     res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
